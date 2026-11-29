@@ -861,7 +861,7 @@ function DangerZoneSection() {
       {showConfirm && (
         <ConfirmModal
           title="Delete your account?"
-          message="Are you sure? Your company profile, roles, and personal data will be removed. Basic account information may be retained for internal records. This cannot be undone."
+          message="Are you sure? Your company profile, roles, and personal data will be removed. This cannot be undone."
           confirmLabel="Delete my account"
           onClose={() => setShowConfirm(false)}
           onConfirm={handleDelete}
