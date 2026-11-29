@@ -9,3 +9,6 @@ dist-ssr
 *.log
 .vercel
 .env*
+
+# Local Claude Code permissions; can contain secrets.
+.claude/settings.local.json
