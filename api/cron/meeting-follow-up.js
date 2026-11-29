@@ -18,6 +18,7 @@
 import { sendEmail } from '../_lib/resend.js'
 import { renderEmailHtml, SITE_URL } from '../_lib/email-template.js'
 import { getServiceClient, unwrap, getCandidateContact, getEmployerContact } from '../_lib/db.js'
+import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -207,6 +208,12 @@ export default async function handler(req, res) {
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     res.statusCode = 401
     res.end(JSON.stringify({ error: 'Unauthorized' }))
+    return
+  }
+
+  if (isCronEmailPaused()) {
+    res.statusCode = 200
+    res.end(JSON.stringify({ success: true, paused: true }))
     return
   }
 
