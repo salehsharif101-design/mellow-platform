@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
-import { resolveEmployerId } from '../../lib/employerAccess.js'
+import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
 import { notify } from '../../lib/notify.js'
 import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
 import { calculateMatchScore } from '../../lib/matchScore.js'
@@ -18,6 +18,12 @@ import SkillTags from '../../components/SkillTags.jsx'
 
 const AVAILABILITY_OPTIONS = ['Immediately', 'Within a month', '1 to 3 months', 'Just exploring']
 const WORK_STYLE_OPTIONS = ['Remote', 'Hybrid', 'On-site']
+const STATUS_FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'shortlisted', label: 'Shortlisted' },
+  { value: 'messaged', label: 'Messaged' },
+  { value: 'rejected', label: 'Rejected' },
+]
 const VIEW_MODE_KEY = 'mellow_talent_view_mode'
 const SWIPE_THRESHOLD = 80
 const SKILLS_SHOWN_COLLAPSED = 10
@@ -130,6 +136,15 @@ export default function TalentFeed() {
   const [candidates, setCandidates] = useState(cached?.candidates ?? [])
   const [shortlistedIds, setShortlistedIds] = useState(new Set(cached?.shortlistedIds ?? []))
   const [workVideoCounts, setWorkVideoCounts] = useState(cached?.workVideoCounts ?? {})
+  // For the status filter. droppedShortlistIds are candidates whose shortlist
+  // entries have all been rejected, so they no longer count as shortlisted.
+  const [droppedShortlistIds, setDroppedShortlistIds] = useState(new Set(cached?.droppedShortlistIds ?? []))
+  const [rejectedIds, setRejectedIds] = useState(new Set(cached?.rejectedIds ?? []))
+  const [messagedUserIds, setMessagedUserIds] = useState(new Set(cached?.messagedUserIds ?? []))
+  // Candidates with a shortlist entry who were rejected, so their card shows
+  // no shortlisted tick.
+  const [untickedIds, setUntickedIds] = useState(new Set(cached?.untickedIds ?? []))
+  const [statusFilter, setStatusFilter] = useState('all')
   const [myRoles, setMyRoles] = useState(cached?.myRoles ?? [])
   // Only a genuinely cold load (nothing cached yet from an earlier visit
   // this session) shows the skeleton — a return visit renders the cached
@@ -178,8 +193,13 @@ export default function TalentFeed() {
       }
       setEmployerId(resolvedId)
 
-      const [{ data: liveCandidates, error: candidatesError }, { data: shortlists, error: shortlistError }, { data: rolesData }] =
-        await Promise.all([
+      const [
+        { data: liveCandidates, error: candidatesError },
+        { data: shortlists, error: shortlistError },
+        { data: rolesData },
+        { data: rejectedApps, error: rejectedError },
+        { data: sentMessages, error: messagesError },
+      ] = await Promise.all([
           supabase
             .from('candidate_profiles')
             .select(
@@ -202,13 +222,22 @@ export default function TalentFeed() {
             // keeps those included.
             .or('availability.neq.Not available,availability.is.null')
             .order('created_at', { ascending: false }),
-          supabase.from('shortlists').select('candidate_id').eq('employer_id', resolvedId),
+          supabase.from('shortlists').select('candidate_id, status, created_at').eq('employer_id', resolvedId),
           supabase
             .from('roles')
             .select('id, title, required_skills, role_type, work_style')
             .eq('employer_id', resolvedId)
             .eq('is_active', true)
             .order('created_at', { ascending: false }),
+          supabase
+            .from('applications')
+            .select('candidate_id, status_changed_at, applied_at, roles!inner(employer_id)')
+            .eq('roles.employer_id', resolvedId)
+            .eq('status', 'rejected'),
+          // Anything sent by anyone on the company's shared inbox.
+          getEmployerMessageUserIds(resolvedId).then((ids) =>
+            supabase.from('messages').select('recipient_id').in('sender_id', ids),
+          ),
         ])
 
       if (candidatesError) {
@@ -224,6 +253,41 @@ export default function TalentFeed() {
       // snapshot that the next visit would render from.
       const shortlistIds = shortlistError ? cached?.shortlistedIds ?? [] : shortlists.map((s) => s.candidate_id)
       if (!shortlistError) setShortlistedIds(new Set(shortlistIds))
+
+      const activeIds = new Set((shortlists || []).filter((s) => s.status !== 'rejected').map((s) => s.candidate_id))
+      const droppedIds = shortlistError
+        ? cached?.droppedShortlistIds ?? []
+        : shortlistIds.filter((id) => !activeIds.has(id))
+      if (!shortlistError) setDroppedShortlistIds(new Set(droppedIds))
+
+      // Rejected either on a role application or from Shortlist Review.
+      const rejected =
+        shortlistError || rejectedError
+          ? cached?.rejectedIds ?? []
+          : [...rejectedApps, ...shortlists.filter((s) => s.status === 'rejected')].map((r) => r.candidate_id)
+      if (!shortlistError && !rejectedError) setRejectedIds(new Set(rejected))
+
+      const messaged = messagesError ? cached?.messagedUserIds ?? [] : sentMessages.map((m) => m.recipient_id)
+      if (!messagesError) setMessagedUserIds(new Set(messaged))
+
+      // The tick needs a shortlist entry that isn't rejected itself and was
+      // added after any rejected application, so shortlisting someone again
+      // after rejecting them still ticks.
+      let unticked = cached?.untickedIds ?? []
+      if (!shortlistError && !rejectedError) {
+        const lastRejectedAt = new Map()
+        rejectedApps.forEach((a) => {
+          const at = Date.parse(a.status_changed_at || a.applied_at)
+          if (!(lastRejectedAt.get(a.candidate_id) >= at)) lastRejectedAt.set(a.candidate_id, at)
+        })
+        const tickedIds = new Set(
+          shortlists
+            .filter((s) => s.status !== 'rejected' && !(Date.parse(s.created_at) <= lastRejectedAt.get(s.candidate_id)))
+            .map((s) => s.candidate_id),
+        )
+        unticked = shortlistIds.filter((id) => !tickedIds.has(id))
+        setUntickedIds(new Set(unticked))
+      }
 
       const roles = rolesData || []
       setMyRoles(roles)
@@ -248,6 +312,10 @@ export default function TalentFeed() {
           employerId: resolvedId,
           candidates: liveCandidates,
           shortlistedIds: shortlistIds,
+          droppedShortlistIds: droppedIds,
+          rejectedIds: rejected,
+          messagedUserIds: messaged,
+          untickedIds: unticked,
           workVideoCounts: counts,
           myRoles: roles,
         })
@@ -304,7 +372,12 @@ export default function TalentFeed() {
       const matchesSkills = activeSkills.size === 0 || c.skills.some((s) => activeSkills.has(s))
       const matchesAvailability = activeAvailability.size === 0 || activeAvailability.has(c.availability)
       const matchesWorkStyle = activeWorkStyle.size === 0 || (c.work_style || []).some((w) => activeWorkStyle.has(w))
-      return matchesSearch && matchesSkills && matchesAvailability && matchesWorkStyle
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'shortlisted' && shortlistedIds.has(c.id) && !droppedShortlistIds.has(c.id)) ||
+        (statusFilter === 'messaged' && messagedUserIds.has(c.user_id)) ||
+        (statusFilter === 'rejected' && rejectedIds.has(c.id))
+      return matchesSearch && matchesSkills && matchesAvailability && matchesWorkStyle && matchesStatus
     })
 
     if (!selectedRole) return matches
@@ -322,7 +395,19 @@ export default function TalentFeed() {
         return b.score - a.score || a.index - b.index
       })
       .map((entry) => entry.c)
-  }, [candidates, searchQuery, activeSkills, activeAvailability, activeWorkStyle, selectedRole])
+  }, [
+    candidates,
+    searchQuery,
+    activeSkills,
+    activeAvailability,
+    activeWorkStyle,
+    selectedRole,
+    statusFilter,
+    shortlistedIds,
+    droppedShortlistIds,
+    messagedUserIds,
+    rejectedIds,
+  ])
 
   function toggleSkill(skill) {
     setActiveSkills((prev) => {
@@ -557,6 +642,20 @@ export default function TalentFeed() {
         </p>
       )}
 
+      <div className="view-toggle" style={{ marginTop: 20, width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap' }}>
+        {STATUS_FILTERS.map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            className={`view-toggle-btn${statusFilter === f.value ? ' active' : ''}`}
+            onClick={() => setStatusFilter(f.value)}
+            aria-pressed={statusFilter === f.value}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       {/* One compact row: search, filters, match-against, quick screen and
           the view toggle. It wraps onto extra lines only on narrow screens. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 20 }}>
@@ -692,16 +791,17 @@ export default function TalentFeed() {
             const profileUrl = `/profile/${c.username || c.id}`
             const score = matchScoreFor(c)
             const isShortlisted = shortlistedIds.has(c.id)
+            const showTick = isShortlisted && !untickedIds.has(c.id)
             return (
               <div key={c.id} className="card compact-card">
                 <div className="compact-card-actions">
                   <button
                     type="button"
-                    className={`compact-card-icon-btn${isShortlisted ? ' active' : ''}`}
+                    className={`compact-card-icon-btn${showTick ? ' active' : ''}`}
                     disabled={isShortlisted || savingId === c.id}
                     onClick={() => shortlist(c.id)}
-                    aria-label={isShortlisted ? 'Shortlisted' : 'Shortlist'}
-                    title={isShortlisted ? 'Shortlisted' : 'Shortlist'}
+                    aria-label={showTick ? 'Shortlisted' : 'Shortlist'}
+                    title={showTick ? 'Shortlisted' : 'Shortlist'}
                   >
                     <CheckIcon />
                   </button>
@@ -878,7 +978,7 @@ export default function TalentFeed() {
                     disabled={shortlistedIds.has(c.id) || savingId === c.id}
                     onClick={() => shortlist(c.id)}
                   >
-                    {shortlistedIds.has(c.id) ? 'Shortlisted' : savingId === c.id ? 'Saving…' : 'Shortlist'}
+                    {shortlistedIds.has(c.id) && !untickedIds.has(c.id) ? 'Shortlisted' : savingId === c.id ? 'Saving…' : 'Shortlist'}
                   </button>
                   <button
                     type="button"
@@ -901,6 +1001,7 @@ export default function TalentFeed() {
           recipientUserId={messagingCandidate.user_id}
           recipientLabel={messagingCandidate.full_name}
           onClose={() => setMessagingCandidate(null)}
+          onSent={(message) => setMessagedUserIds((prev) => new Set(prev).add(message.recipient_id))}
         />
       )}
     </div>
