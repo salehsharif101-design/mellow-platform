@@ -3,7 +3,7 @@ export default function Privacy() {
     <div className="section">
       <div style={{ maxWidth: 680, margin: '0 auto' }}>
         <h1 style={{ fontSize: 32 }}>Privacy Policy</h1>
-        <p style={{ marginTop: 8, fontSize: 14, color: 'var(--color-text-muted)' }}>Last updated: August 2026</p>
+        <p style={{ marginTop: 8, fontSize: 14, color: 'var(--color-text-muted)' }}>Last updated: November 2026</p>
 
         <p style={{ marginTop: 28, fontSize: 16, lineHeight: 1.7 }}>
           Mellow is committed to protecting your privacy. This policy explains what data we collect, how we use it,
@@ -37,8 +37,9 @@ export default function Privacy() {
 
         <h3 style={{ marginTop: 32, fontSize: 18 }}>Your rights</h3>
         <p style={{ marginTop: 10, fontSize: 16, lineHeight: 1.7, color: 'var(--color-text-muted)' }}>
-          You can edit or delete your profile and all associated data at any time. To request full account deletion
-          email{' '}
+          You can edit your profile or delete your account at any time. When you delete your account, your profile and
+          personal data are removed, but basic account information (name, email, account type, and deletion date) may
+          be retained for internal records. To request full account deletion email{' '}
           <a href="mailto:hello@joinmellow.xyz" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
             hello@joinmellow.xyz
           </a>

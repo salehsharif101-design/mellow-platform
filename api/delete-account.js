@@ -6,6 +6,7 @@
 
 import { createClient } from '@supabase/supabase-js'
 import { deleteUserStorageFiles } from './_lib/storageCleanup.js'
+import { snapshotAccount, recordDeletedAccount } from './_lib/deletedAccounts.js'
 
 function getServiceClient() {
   return createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
@@ -46,6 +47,9 @@ export default async function handler(req, res) {
   const supabase = getServiceClient()
 
   try {
+    // Read before anything below removes it.
+    const snapshot = await snapshotAccount(supabase, userId)
+
     const { data: candidateProfiles } = await supabase.from('candidate_profiles').select('id').eq('user_id', userId)
     const candidateIds = (candidateProfiles || []).map((c) => c.id)
 
@@ -87,6 +91,8 @@ export default async function handler(req, res) {
 
     const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(userId)
     if (deleteAuthError) throw new Error(deleteAuthError.message)
+
+    await recordDeletedAccount(supabase, snapshot, 'self')
 
     res.statusCode = 200
     res.end(JSON.stringify({ success: true }))

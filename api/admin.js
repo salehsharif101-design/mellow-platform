@@ -12,6 +12,7 @@ import { createClient } from '@supabase/supabase-js'
 import QRCode from 'qrcode'
 import { generateSecret, generateURI } from 'otplib'
 import { deleteUserStorageFiles } from './_lib/storageCleanup.js'
+import { snapshotAccount, recordDeletedAccount } from './_lib/deletedAccounts.js'
 import {
   SESSION_TTL_MS,
   PENDING_TTL_MS,
@@ -450,11 +451,34 @@ async function toggleLive(supabase, candidateId, isLive) {
   return { success: true, isLive: data.is_live }
 }
 
+async function getDeletedAccounts(supabase) {
+  const rows = unwrap(
+    await supabase
+      .from('deleted_accounts')
+      .select('id, email, name, account_type, deleted_by, deleted_at')
+      .order('deleted_at', { ascending: false }),
+  )
+  return {
+    total: rows.length,
+    accounts: rows.map((r) => ({
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      accountType: r.account_type,
+      deletedBy: r.deleted_by,
+      deletedAt: r.deleted_at,
+    })),
+  }
+}
+
 // Permanently deletes one user account and every row tied to it, by the
 // exact user id the admin clicked in the table — mirrors the self-service
 // account deletion flow in api/delete-account.js.
 async function deleteUser(supabase, userId) {
   if (!userId) throw new Error('userId is required')
+
+  // Read before anything below removes it.
+  const snapshot = await snapshotAccount(supabase, userId)
 
   const { data: candidateProfiles } = await supabase.from('candidate_profiles').select('id').eq('user_id', userId)
   const candidateIds = (candidateProfiles || []).map((c) => c.id)
@@ -497,6 +521,8 @@ async function deleteUser(supabase, userId) {
 
   const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(userId)
   if (deleteAuthError) throw new Error(deleteAuthError.message)
+
+  await recordDeletedAccount(supabase, snapshot, 'admin')
 
   return { success: true }
 }
@@ -641,6 +667,9 @@ export default async function handler(req, res) {
         break
       case 'meetings':
         result = await getMeetings(supabase)
+        break
+      case 'deleted-accounts':
+        result = await getDeletedAccounts(supabase)
         break
       case 'toggle-live':
         result = await toggleLive(supabase, body.candidateId, body.isLive)
