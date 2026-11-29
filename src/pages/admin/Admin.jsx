@@ -10,9 +10,11 @@ import ActivityFeed from './ActivityFeed.jsx'
 import HiresTable from './HiresTable.jsx'
 import MeetingsTable from './MeetingsTable.jsx'
 import DeletedAccountsTable from './DeletedAccountsTable.jsx'
+import LiveCandidatesTable from './LiveCandidatesTable.jsx'
+import LiveEmployersTable from './LiveEmployersTable.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
 
-const TABS = ['Overview', 'Candidates', 'Employers', 'Roles', 'Applications', 'Messages', 'Activity', 'Hires', 'Meetings', 'Deleted accounts']
+const TABS = ['Overview', 'Candidates', 'Employers', 'Roles', 'Applications', 'Messages', 'Activity', 'Hires', 'Meetings', 'Deleted accounts', 'Live candidates', 'Live employers']
 
 export default function Admin() {
   const [authenticated, setAuthenticated] = useState(false)
@@ -37,6 +39,8 @@ export default function Admin() {
   const [hires, setHires] = useState(null)
   const [meetings, setMeetings] = useState(null)
   const [deletedAccounts, setDeletedAccounts] = useState(null)
+  const [liveCandidates, setLiveCandidates] = useState(null)
+  const [liveEmployers, setLiveEmployers] = useState(null)
   const [loadError, setLoadError] = useState('')
 
   // If a session token from an earlier visit is still stored, verify it
@@ -76,6 +80,9 @@ export default function Admin() {
       if (tab === 'Meetings' && !meetings) setMeetings(await callAdminApi('meetings'))
       // Refetched on every visit: deleting a user on another tab adds a row.
       if (tab === 'Deleted accounts') setDeletedAccounts(await callAdminApi('deleted-accounts'))
+      // Also refetched: other tabs can take profiles live or offline.
+      if (tab === 'Live candidates') setLiveCandidates(await callAdminApi('live-candidates'))
+      if (tab === 'Live employers') setLiveEmployers(await callAdminApi('live-employers'))
     } catch (err) {
       // The 24-hour session ran out (or was invalidated by a secret/password
       // change) mid-visit — back to the login screen rather than a raw error.
@@ -159,6 +166,8 @@ export default function Admin() {
     setHires(null)
     setMeetings(null)
     setDeletedAccounts(null)
+    setLiveCandidates(null)
+    setLiveEmployers(null)
     setPasswordInput('')
   }
 
@@ -287,6 +296,10 @@ export default function Admin() {
         {activeTab === 'Meetings' && (meetings ? <MeetingsTable data={meetings} /> : <p>Loading…</p>)}
         {activeTab === 'Deleted accounts' &&
           (deletedAccounts ? <DeletedAccountsTable data={deletedAccounts} /> : <p>Loading…</p>)}
+        {activeTab === 'Live candidates' &&
+          (liveCandidates ? <LiveCandidatesTable data={liveCandidates} /> : <p>Loading…</p>)}
+        {activeTab === 'Live employers' &&
+          (liveEmployers ? <LiveEmployersTable data={liveEmployers} /> : <p>Loading…</p>)}
       </div>
     </div>
   )

@@ -24,6 +24,15 @@ import {
 } from './_lib/adminAuth.js'
 
 const COMPLETENESS_FIELDS = ['full_name', 'job_title', 'location', 'bio', 'intro_video_url']
+// The fields the company profile form requires.
+const REQUIRED_COMPANY_FIELDS = ['company_name', 'industry', 'about']
+
+function completenessOf(c) {
+  const filled = COMPLETENESS_FIELDS.filter((f) => Boolean(c[f])).length
+  const hasSkills = (c.skills || []).length > 0
+  const hasLanguages = (c.languages || []).length > 0
+  return Math.round(((filled + hasSkills + hasLanguages) / (COMPLETENESS_FIELDS.length + 2)) * 100)
+}
 
 function getServiceClient() {
   return createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
@@ -89,10 +98,7 @@ async function getCandidates(supabase) {
   })
 
   return candidates.map((c) => {
-    const filled = COMPLETENESS_FIELDS.filter((f) => Boolean(c[f])).length
-    const hasSkills = (c.skills || []).length > 0
-    const hasLanguages = (c.languages || []).length > 0
-    const completeness = Math.round(((filled + hasSkills + hasLanguages) / (COMPLETENESS_FIELDS.length + 2)) * 100)
+    const completeness = completenessOf(c)
     return {
       id: c.id,
       userId: c.user_id,
@@ -106,6 +112,62 @@ async function getCandidates(supabase) {
       applicationCount: appCounts[c.id] || 0,
     }
   })
+}
+
+// Live, open to opportunities, with an intro video, and 100% complete on the
+// same measure the Candidates tab shows.
+async function getLiveCandidates(supabase) {
+  const candidates = unwrap(
+    await supabase
+      .from('candidate_profiles')
+      .select('id, full_name, job_title, location, bio, skills, languages, intro_video_url, went_live_at, users(email)')
+      .eq('is_live', true)
+      .eq('is_open_to_opportunities', true)
+      .not('intro_video_url', 'is', null)
+      .neq('intro_video_url', '')
+      // Candidates who were live before went_live_at existed have no date.
+      .order('went_live_at', { ascending: false, nullsFirst: false }),
+  )
+
+  const rows = candidates
+    .filter((c) => completenessOf(c) === 100)
+    .map((c) => ({
+      id: c.id,
+      fullName: c.full_name,
+      email: c.users?.email || null,
+      location: c.location,
+      wentLiveAt: c.went_live_at,
+    }))
+
+  return { total: rows.length, candidates: rows }
+}
+
+// A complete company profile and at least one active role.
+async function getLiveEmployers(supabase) {
+  const roles = unwrap(await supabase.from('roles').select('employer_id').eq('is_active', true))
+  const activeRoleCounts = {}
+  roles.forEach((r) => {
+    activeRoleCounts[r.employer_id] = (activeRoleCounts[r.employer_id] || 0) + 1
+  })
+
+  const employers = unwrap(
+    await supabase
+      .from('employer_profiles')
+      .select('id, company_name, industry, about, created_at, users!employer_profiles_user_id_fkey(email, created_at)')
+      .order('created_at', { ascending: false }),
+  )
+
+  const rows = employers
+    .filter((e) => activeRoleCounts[e.id] && REQUIRED_COMPANY_FIELDS.every((f) => e[f]?.trim()))
+    .map((e) => ({
+      id: e.id,
+      companyName: e.company_name,
+      email: e.users?.email || null,
+      activeRoles: activeRoleCounts[e.id],
+      signedUpAt: e.users?.created_at || e.created_at,
+    }))
+
+  return { total: rows.length, employers: rows }
 }
 
 async function getEmployers(supabase) {
@@ -670,6 +732,12 @@ export default async function handler(req, res) {
         break
       case 'deleted-accounts':
         result = await getDeletedAccounts(supabase)
+        break
+      case 'live-candidates':
+        result = await getLiveCandidates(supabase)
+        break
+      case 'live-employers':
+        result = await getLiveEmployers(supabase)
         break
       case 'toggle-live':
         result = await toggleLive(supabase, body.candidateId, body.isLive)
