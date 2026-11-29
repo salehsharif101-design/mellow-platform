@@ -475,7 +475,9 @@ export default function TalentFeed() {
   // advanced the index, passing over the next person. shortlist() reports its
   // own failures, so nothing is lost by not waiting on it.
   function handleSwipeShortlist() {
-    if (!swipeCandidate) return
+    // No shortlisting from the Rejected tab: this is also the path for the
+    // arrow/L keys and swiping right, not just the button.
+    if (!swipeCandidate || statusFilter === 'rejected') return
     const candidateId = swipeCandidate.id
     setSwipeIndex((i) => i + 1)
     if (!shortlistedIds.has(candidateId)) shortlist(candidateId)
@@ -610,12 +612,14 @@ export default function TalentFeed() {
               <button type="button" className="swipe-action-btn skip" onClick={handleSwipeSkip} aria-label="Skip">
                 <XIcon />
               </button>
-              <button type="button" className="swipe-action-btn shortlist" onClick={handleSwipeShortlist} aria-label="Shortlist">
-                <CheckIcon />
-              </button>
+              {statusFilter !== 'rejected' && (
+                <button type="button" className="swipe-action-btn shortlist" onClick={handleSwipeShortlist} aria-label="Shortlist">
+                  <CheckIcon />
+                </button>
+              )}
             </div>
             <p style={{ textAlign: 'center', fontSize: 12, color: 'var(--color-text-muted)', paddingBottom: 16, marginTop: -8 }}>
-              ✕ to pass, ✓ to shortlist
+              {statusFilter === 'rejected' ? '✕ to pass' : '✕ to pass, ✓ to shortlist'}
             </p>
           </>
         )}
@@ -785,16 +789,18 @@ export default function TalentFeed() {
             return (
               <div key={c.id} className="card compact-card">
                 <div className="compact-card-actions">
-                  <button
-                    type="button"
-                    className={`compact-card-icon-btn${showTick ? ' active' : ''}`}
-                    disabled={isShortlisted || savingId === c.id}
-                    onClick={() => shortlist(c.id)}
-                    aria-label={showTick ? 'Shortlisted' : 'Shortlist'}
-                    title={showTick ? 'Shortlisted' : 'Shortlist'}
-                  >
-                    <CheckIcon />
-                  </button>
+                  {statusFilter !== 'rejected' && (
+                    <button
+                      type="button"
+                      className={`compact-card-icon-btn${showTick ? ' active' : ''}`}
+                      disabled={isShortlisted || savingId === c.id}
+                      onClick={() => shortlist(c.id)}
+                      aria-label={showTick ? 'Shortlisted' : 'Shortlist'}
+                      title={showTick ? 'Shortlisted' : 'Shortlist'}
+                    >
+                      <CheckIcon />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="compact-card-icon-btn"
@@ -961,15 +967,17 @@ export default function TalentFeed() {
                 {c.skills.length > 0 && <SkillTags skills={c.skills} max={5} gap={6} tagStyle={{ fontSize: 12 }} />}
 
                 <div className="talent-list-card-actions" style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    style={{ height: 32, padding: '0 14px', fontSize: 13 }}
-                    disabled={shortlistedIds.has(c.id) || savingId === c.id}
-                    onClick={() => shortlist(c.id)}
-                  >
-                    {shortlistedIds.has(c.id) && !untickedIds.has(c.id) ? 'Shortlisted' : savingId === c.id ? 'Saving…' : 'Shortlist'}
-                  </button>
+                  {statusFilter !== 'rejected' && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ height: 32, padding: '0 14px', fontSize: 13 }}
+                      disabled={shortlistedIds.has(c.id) || savingId === c.id}
+                      onClick={() => shortlist(c.id)}
+                    >
+                      {shortlistedIds.has(c.id) && !untickedIds.has(c.id) ? 'Shortlisted' : savingId === c.id ? 'Saving…' : 'Shortlist'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="icon-btn"
