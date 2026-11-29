@@ -534,7 +534,7 @@ export default function EmployerOnboarding() {
       {showDeleteConfirm && (
         <ConfirmModal
           title="Delete your account?"
-          message="Are you sure? This will permanently delete your profile, videos, and all account data. This cannot be undone."
+          message="Are you sure? Your profile, videos, and personal data will be removed. Basic account information may be retained for internal records. This cannot be undone."
           confirmLabel="Delete my account"
           onClose={() => setShowDeleteConfirm(false)}
           onConfirm={handleDelete}
