@@ -22,7 +22,6 @@
 // re-engagement send, so nobody can get both of those.
 import { sendEmail } from '../_lib/resend.js'
 import { getServiceClient, unwrap } from '../_lib/db.js'
-import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 import { sendLiveWelcomeEmail } from '../_lib/welcomeEmail.js'
 import {
   LIVE_EMAILS_FROM,
@@ -133,12 +132,6 @@ export default async function handler(req, res) {
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     res.statusCode = 401
     res.end(JSON.stringify({ error: 'Unauthorized' }))
-    return
-  }
-
-  if (isCronEmailPaused()) {
-    res.statusCode = 200
-    res.end(JSON.stringify({ success: true, paused: true }))
     return
   }
 

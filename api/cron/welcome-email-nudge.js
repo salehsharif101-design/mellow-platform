@@ -10,7 +10,6 @@
 // haven't finished onboarding get no "Welcome to Mellow" email; their nudge is
 // onboarding-dropoff-nudge.js's "You are almost there".
 import { getServiceClient, unwrap } from '../_lib/db.js'
-import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 import { sendLiveWelcomeEmail } from '../_lib/welcomeEmail.js'
 
 export default async function handler(req, res) {
@@ -22,12 +21,6 @@ export default async function handler(req, res) {
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     res.statusCode = 401
     res.end(JSON.stringify({ error: 'Unauthorized' }))
-    return
-  }
-
-  if (isCronEmailPaused()) {
-    res.statusCode = 200
-    res.end(JSON.stringify({ success: true, paused: true }))
     return
   }
 

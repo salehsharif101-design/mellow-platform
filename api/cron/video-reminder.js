@@ -8,7 +8,6 @@
 import { sendEmail } from '../_lib/resend.js'
 import { renderEmailHtml, SITE_URL } from '../_lib/email-template.js'
 import { getServiceClient, unwrap, getCandidateContact } from '../_lib/db.js'
-import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 import { escapeHtml } from '../_lib/html.js'
 import { firstNameOf } from '../_lib/profileLinkEmails.js'
 
@@ -55,12 +54,6 @@ export default async function handler(req, res) {
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     res.statusCode = 401
     res.end(JSON.stringify({ error: 'Unauthorized' }))
-    return
-  }
-
-  if (isCronEmailPaused()) {
-    res.statusCode = 200
-    res.end(JSON.stringify({ success: true, paused: true }))
     return
   }
 
