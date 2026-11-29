@@ -136,9 +136,7 @@ export default function TalentFeed() {
   const [candidates, setCandidates] = useState(cached?.candidates ?? [])
   const [shortlistedIds, setShortlistedIds] = useState(new Set(cached?.shortlistedIds ?? []))
   const [workVideoCounts, setWorkVideoCounts] = useState(cached?.workVideoCounts ?? {})
-  // For the status filter. droppedShortlistIds are candidates whose shortlist
-  // entries have all been rejected, so they no longer count as shortlisted.
-  const [droppedShortlistIds, setDroppedShortlistIds] = useState(new Set(cached?.droppedShortlistIds ?? []))
+  // For the status filter.
   const [rejectedIds, setRejectedIds] = useState(new Set(cached?.rejectedIds ?? []))
   const [messagedUserIds, setMessagedUserIds] = useState(new Set(cached?.messagedUserIds ?? []))
   // Candidates with a shortlist entry who were rejected, so their card shows
@@ -254,12 +252,6 @@ export default function TalentFeed() {
       const shortlistIds = shortlistError ? cached?.shortlistedIds ?? [] : shortlists.map((s) => s.candidate_id)
       if (!shortlistError) setShortlistedIds(new Set(shortlistIds))
 
-      const activeIds = new Set((shortlists || []).filter((s) => s.status !== 'rejected').map((s) => s.candidate_id))
-      const droppedIds = shortlistError
-        ? cached?.droppedShortlistIds ?? []
-        : shortlistIds.filter((id) => !activeIds.has(id))
-      if (!shortlistError) setDroppedShortlistIds(new Set(droppedIds))
-
       // Rejected either on a role application or from Shortlist Review.
       const rejected =
         shortlistError || rejectedError
@@ -312,7 +304,6 @@ export default function TalentFeed() {
           employerId: resolvedId,
           candidates: liveCandidates,
           shortlistedIds: shortlistIds,
-          droppedShortlistIds: droppedIds,
           rejectedIds: rejected,
           messagedUserIds: messaged,
           untickedIds: unticked,
@@ -374,7 +365,7 @@ export default function TalentFeed() {
       const matchesWorkStyle = activeWorkStyle.size === 0 || (c.work_style || []).some((w) => activeWorkStyle.has(w))
       const matchesStatus =
         statusFilter === 'all' ||
-        (statusFilter === 'shortlisted' && shortlistedIds.has(c.id) && !droppedShortlistIds.has(c.id)) ||
+        (statusFilter === 'shortlisted' && shortlistedIds.has(c.id) && !rejectedIds.has(c.id)) ||
         (statusFilter === 'messaged' && messagedUserIds.has(c.user_id)) ||
         (statusFilter === 'rejected' && rejectedIds.has(c.id))
       return matchesSearch && matchesSkills && matchesAvailability && matchesWorkStyle && matchesStatus
@@ -404,7 +395,6 @@ export default function TalentFeed() {
     selectedRole,
     statusFilter,
     shortlistedIds,
-    droppedShortlistIds,
     messagedUserIds,
     rejectedIds,
   ])
