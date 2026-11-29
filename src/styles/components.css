@@ -795,6 +795,16 @@ textarea.input:focus {
   gap: 20px;
 }
 
+/* LinkedIn / website / message / share beside a profile name. The icons are
+   rendered `tight`, so this gap is the visible space between them; it must
+   match the `gap` passed to CompanyLinkIcons. */
+.profile-header-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: 2px;
+}
+
 .profile-name-row {
   display: flex;
   align-items: center;

@@ -309,13 +309,17 @@ export default function RolePublic() {
                 ) : (
                   employer.company_name
                 )}
-                <CompanyLinkIcons
-                  linkedinUrl={employer.linkedin_url}
-                  websiteUrl={employer.website_url}
-                  label={employer.company_name}
-                  size={15}
-                />
-                <ShareButton url={`${window.location.origin}/jobs/${slug}`} label="Share role" />
+                <span className="profile-header-icons">
+                  <CompanyLinkIcons
+                    linkedinUrl={employer.linkedin_url}
+                    websiteUrl={employer.website_url}
+                    label={employer.company_name}
+                    size={15}
+                    gap={12}
+                    tight
+                  />
+                  <ShareButton url={`${window.location.origin}/jobs/${slug}`} label="Share role" tight />
+                </span>
               </p>
             </div>
           )}

@@ -314,31 +314,33 @@ export default function ShortlistReview() {
                     <div className="profile-name-row">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <h1 style={{ fontSize: 28 }}>{c.full_name}</h1>
-                        <CompanyLinkIcons linkedinUrl={c.linkedin_url} websiteUrl={c.website_url} label={c.full_name} size={19} />
-                        <MessageIconButton onMessage={() => setShowMessage(true)} label={c.full_name} size={19} />
-                        {entry.role_id &&
-                          (() => {
-                            const { canAsk, reason } = getAskQuestionAvailability(questionsByCandidate[entry.candidate_id] || [])
-                            return (
-                              <IconButton
-                                icon={
-                                  <>
-                                    <circle cx="12" cy="12" r="10" />
-                                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                                    <line x1="12" y1="17" x2="12.01" y2="17" />
-                                  </>
-                                }
-                                label={
-                                  reason ||
-                                  'Ask a question — send a video question to this candidate and receive their recorded answer. Limit 2 questions per candidate.'
-                                }
-                                disabled={!canAsk}
-                                onClick={() => setShowAskQuestion(true)}
-                                size={19}
-                              />
-                            )
-                          })()}
-                        <ShareButton url={`${window.location.origin}/profile/${c.username || c.id}`} label="Share profile" size={19} />
+                        <span className="profile-header-icons">
+                          <CompanyLinkIcons linkedinUrl={c.linkedin_url} websiteUrl={c.website_url} label={c.full_name} size={19} gap={12} tight />
+                          <MessageIconButton onMessage={() => setShowMessage(true)} label={c.full_name} size={19} tight />
+                          {entry.role_id &&
+                            (() => {
+                              const { canAsk, reason } = getAskQuestionAvailability(questionsByCandidate[entry.candidate_id] || [])
+                              return (
+                                <IconButton
+                                  icon={
+                                    <>
+                                      <circle cx="12" cy="12" r="10" />
+                                      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                                    </>
+                                  }
+                                  label={
+                                    reason ||
+                                    'Ask a question — send a video question to this candidate and receive their recorded answer. Limit 2 questions per candidate.'
+                                  }
+                                  disabled={!canAsk}
+                                  onClick={() => setShowAskQuestion(true)}
+                                  size={19}
+                                />
+                              )
+                            })()}
+                          <ShareButton url={`${window.location.origin}/profile/${c.username || c.id}`} label="Share profile" size={19} tight />
+                        </span>
                       </div>
                       {isSafeMeetingLink(c.calendly_url) && (
                         <BookMeetingButton

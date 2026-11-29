@@ -117,13 +117,17 @@ export default function CompanyProfile() {
               <div className="profile-name-row">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <h1 style={{ fontSize: 28 }}>{company.company_name}</h1>
-                  <CompanyLinkIcons
-                    linkedinUrl={company.linkedin_url}
-                    websiteUrl={company.website_url}
-                    label={company.company_name}
-                    size={15}
-                  />
-                  <ShareButton url={`${window.location.origin}/company/${slug}`} label="Share profile" />
+                  <span className="profile-header-icons">
+                    <CompanyLinkIcons
+                      linkedinUrl={company.linkedin_url}
+                      websiteUrl={company.website_url}
+                      label={company.company_name}
+                      size={15}
+                      gap={12}
+                      tight
+                    />
+                    <ShareButton url={`${window.location.origin}/company/${slug}`} label="Share profile" tight />
+                  </span>
                 </div>
               </div>
               {sizeLine && (

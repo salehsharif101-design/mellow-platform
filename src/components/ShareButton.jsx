@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { iconBox } from '../lib/iconTrim.js'
 
 // Small icon-only share control used everywhere a page link can be shared
 // (candidate/company profiles, role pages, employer dashboard/roles list).
@@ -9,7 +10,7 @@ import { useState } from 'react'
 // device's own share sheet (WhatsApp, Instagram, LinkedIn, iMessage, etc);
 // some desktop browsers support it too. Everywhere else, falls back to
 // copying the link to the clipboard with a "Link copied!" confirmation.
-export default function ShareButton({ url, label = 'Share', size = 17, bordered = false }) {
+export default function ShareButton({ url, label = 'Share', size = 17, bordered = false, tight = false }) {
   const [copied, setCopied] = useState(false)
 
   async function copyToClipboard() {
@@ -62,7 +63,7 @@ export default function ShareButton({ url, label = 'Share', size = 17, bordered 
         className={bordered ? 'icon-btn' : undefined}
         style={bordered ? undefined : { background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', lineHeight: 0 }}
       >
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg {...iconBox(size, 3, tight)} fill="none" stroke="var(--color-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <polyline points="15 4 20 9 15 14" />
           <path d="M4 20v-7a4 4 0 0 1 4-4h12" />
         </svg>

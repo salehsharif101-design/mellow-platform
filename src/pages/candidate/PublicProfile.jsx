@@ -241,15 +241,16 @@ export default function PublicProfile() {
           isOwner={isOwner}
           onAddVideo={() => setShowAddVideo(true)}
           headerIcons={
-            <>
-              <CompanyLinkIcons linkedinUrl={profile.linkedin_url} websiteUrl={profile.website_url} label={profile.full_name} size={19} />
+            <span className="profile-header-icons">
+              <CompanyLinkIcons linkedinUrl={profile.linkedin_url} websiteUrl={profile.website_url} label={profile.full_name} size={19} gap={12} tight />
               <MessageIconButton
                 onMessage={isEmployerViewer ? () => setShowContact(true) : null}
                 label={profile.full_name}
                 size={19}
+                tight
               />
-              <ShareButton url={`${window.location.origin}/profile/${profile.username || profile.id}`} label="Share profile" size={19} />
-            </>
+              <ShareButton url={`${window.location.origin}/profile/${profile.username || profile.id}`} label="Share profile" size={19} tight />
+            </span>
           }
           bookMeetingButton={canBookMeeting && <BookMeetingButton onClick={handleBookMeeting} disabled={bookingInFlight} />}
         />
