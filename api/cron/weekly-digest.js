@@ -1,8 +1,8 @@
-// Vercel Cron target — see the "crons" entry in vercel.json (06:00 UTC every
-// Sunday, 09:00 Bahrain time). Sends both the talent "search summary" and
-// the employer "hiring update" digest in one run, since they're on the same
-// schedule and each is a cheap per-row loop — same runtime shape as
-// api/cron/profile-view-digest.js (GET-only, no request body).
+// Vercel Cron target — vercel.json has two "crons" entries for this path, both
+// 06:00 UTC (09:00 Bahrain time): Sunday sends the talent "search summary"
+// digest, Monday sends the employer "hiring update" digest. The handler picks
+// by the UTC day it runs on, so on any other day it sends nothing — same
+// runtime shape as api/cron/profile-view-digest.js (GET-only, no request body).
 
 import { sendEmail } from '../_lib/resend.js'
 import { renderEmailHtml, SITE_URL } from '../_lib/email-template.js'
@@ -236,11 +236,11 @@ export default async function handler(req, res) {
   const supabase = getServiceClient()
   const since = new Date(Date.now() - SEVEN_DAYS_MS).toISOString()
 
+  const day = new Date().getUTCDay() // 0 is Sunday, 1 is Monday
+
   try {
-    const [talentSent, employerSent] = await Promise.all([
-      sendTalentDigests(supabase, since),
-      sendEmployerDigests(supabase, since),
-    ])
+    const talentSent = day === 0 ? await sendTalentDigests(supabase, since) : 0
+    const employerSent = day === 1 ? await sendEmployerDigests(supabase, since) : 0
 
     res.statusCode = 200
     res.end(JSON.stringify({ success: true, talentDigestsSent: talentSent, employerDigestsSent: employerSent }))
