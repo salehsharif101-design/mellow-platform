@@ -49,7 +49,7 @@ export default function AskQuestionModal({ employerId, candidateId, roleId, cand
     <Modal title={`Ask ${candidateLabel || 'this candidate'} a question`} onClose={onClose} width={440}>
       <form onSubmit={handleSend} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <p style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>
-          Send a video question and receive their recorded answer, right here on Mellow. This is question {questionNumber}{' '}
+          Send a video question and receive their recorded answer. This is question {questionNumber}{' '}
           of {QUESTION_LIMIT}.
         </p>
         <textarea
