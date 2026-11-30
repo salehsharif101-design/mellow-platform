@@ -92,6 +92,7 @@ export default async function handler(req, res) {
       const { email, fullName } = await getCandidateContact(supabase, candidate.id)
 
       await sendEmail({
+        type: 'video-reminder',
         to: email,
         subject: reminder.subject,
         html: renderEmailHtml({

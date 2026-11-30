@@ -99,6 +99,7 @@ export default async function handler(req, res) {
       const roleTitle = question.roles?.title || 'a role'
 
       await sendEmail({
+        type: 'video-question-reminder',
         to: email,
         subject: `You have 1 day left to answer ${companyName}'s question`,
         html: renderEmailHtml({

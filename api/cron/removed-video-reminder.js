@@ -58,6 +58,7 @@ export default async function handler(req, res) {
         const { email, fullName } = await getCandidateContact(supabase, candidate.id)
 
         await sendEmail({
+          type: 'removed-video-reminder',
           to: email,
           subject: 'Your application is no longer visible to employers',
           html: renderEmailHtml({

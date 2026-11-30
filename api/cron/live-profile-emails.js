@@ -38,7 +38,7 @@ const CANDIDATE_COLUMNS =
 
 // Finds candidates due for one of the emails, claims each, sends, and releases
 // the claim if the send itself fails so the next run retries.
-async function runPhase(supabase, { sentColumn, kindValue, afterHours, render }) {
+async function runPhase(supabase, { type, sentColumn, kindValue, afterHours, render }) {
   const cutoff = new Date(Date.now() - afterHours * HOUR_MS).toISOString()
   const due = unwrap(
     await supabase
@@ -68,7 +68,7 @@ async function runPhase(supabase, { sentColumn, kindValue, afterHours, render })
     try {
       const user = unwrap(await supabase.from('users').select('email').eq('id', candidate.user_id).single())
       const { subject, html } = render(candidate)
-      await sendEmail({ to: user.email, subject, html })
+      await sendEmail({ type, to: user.email, subject, html })
       sent += 1
     } catch (err) {
       failed += 1
@@ -147,11 +147,13 @@ export default async function handler(req, res) {
 
   try {
     const videoLibrary = await runPhase(supabase, {
+      type: 'work-video-library',
       sentColumn: 'video_library_email_sent_at',
       afterHours: 24,
       render: (candidate) => renderVideoLibraryEmail({ fullName: candidate.full_name }),
     })
     const profileLink = await runPhase(supabase, {
+      type: 'profile-link-welcome',
       sentColumn: 'profile_link_email_sent_at',
       kindValue: 'welcome',
       afterHours: 48,

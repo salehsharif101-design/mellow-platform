@@ -55,6 +55,7 @@ export default async function handler(req, res) {
       const { email } = await getCandidateContact(supabase, hire.candidate_id)
 
       await sendEmail({
+        type: 'post-hire-nudge',
         to: email,
         subject: 'Congratulations again on your new role',
         html: renderEmailHtml({

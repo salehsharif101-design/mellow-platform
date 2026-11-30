@@ -87,6 +87,7 @@ export default async function handler(req, res) {
           const { email, fullName } = await getCandidateContact(supabase, candidate.id)
 
           await sendEmail({
+            type: 'rejection-followup',
             to: email,
             subject: 'Don’t let rejection stop you',
             html: renderEmailHtml({

@@ -105,7 +105,7 @@ if (mode === 'preview') {
   const sends = []
   if (!only || only === 'welcome') sends.push(welcome)
   if (!only || only === 'reengagement') sends.push(reengagement)
-  for (const email of sends) await sendEmail({ to, subject: email.subject, html: email.html })
+  for (const email of sends) await sendEmail({ type: 'profile-link-preview', to, subject: email.subject, html: email.html })
   console.log(`Sent ${sends.length} preview email(s) to ${to} (${sends.map((e) => e.subject).join(' | ')}). Link used: ${profileUrl}`)
   console.log(`One-time blast audience right now: ${rows.length}`)
 } else if (mode === 'blast') {
@@ -134,7 +134,7 @@ if (mode === 'preview') {
           fullName: candidate.full_name,
           profileUrl: profileUrlFor(candidate),
         })
-        await sendEmail({ to: user.email, subject, html })
+        await sendEmail({ type: 'profile-link-reengagement', to: user.email, subject, html })
         sent += 1
       } catch (err) {
         failed += 1

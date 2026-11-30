@@ -76,6 +76,7 @@ export default async function handler(req, res) {
       const count = viewers.size
 
       await sendEmail({
+        type: 'profile-view-digest',
         to: email,
         subject: 'Your Mellow profile is getting noticed',
         html: renderEmailHtml({

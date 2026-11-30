@@ -71,6 +71,7 @@ export default async function handler(req, res) {
         const candidateUser = unwrap(await supabase.from('users').select('email').eq('id', candidate.user_id).single())
 
         await sendEmail({
+          type: 'onboarding-dropoff-nudge',
           to: candidateUser.email,
           subject: 'You are almost there',
           html: renderEmailHtml({

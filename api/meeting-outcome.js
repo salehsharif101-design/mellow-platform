@@ -79,6 +79,7 @@ export default async function handler(req, res) {
           getCandidateContact(supabase, candidateId),
         ])
         await sendEmail({
+          type: 'hire-confirmation',
           to: candidateEmail,
           subject: 'Congratulations - it looks like you landed something',
           html: renderEmailHtml({

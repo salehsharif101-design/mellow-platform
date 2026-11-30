@@ -289,6 +289,7 @@ export default async function handler(req, res) {
       const emails = await getEmployerEmails(supabase, question.employer_id)
       if (emails.length > 0) {
         await sendEmail({
+          type: 'video-answer-received',
           to: emails,
           subject: `${candidateName} answered your question`,
           html: renderEmailHtml({

@@ -127,7 +127,7 @@ async function sendEmployerWelcome(supabase, userId) {
     const user = unwrap(await supabase.from('users').select('email').eq('id', userId).single())
 
     const { subject, html } = renderEmployerWelcomeEmail({ companyName: employer.company_name })
-    return await sendEmail({ to: user.email, subject, html })
+    return await sendEmail({ type: 'employer-welcome', to: user.email, subject, html })
   } catch (err) {
     await supabase.from('employer_profiles').update({ welcome_email_sent: false }).eq('id', employer.id)
     throw err
@@ -165,6 +165,7 @@ async function sendRoleLiveNotification(supabase, roleId) {
 
   if (isFirstRole && !hasVideo) {
     return sendEmail({
+      type: 'role-live-notification',
       to: emails,
       subject: 'Your role is live, now make it stand out',
       html: renderEmailHtml({
@@ -181,6 +182,7 @@ async function sendRoleLiveNotification(supabase, roleId) {
   }
 
   return sendEmail({
+    type: 'role-live-notification',
     to: emails,
     subject: 'Your role is live on Mellow',
     html: renderEmailHtml({
@@ -250,6 +252,7 @@ async function sendMessageNotification(supabase, messageId) {
   }
 
   return sendEmail({
+    type: 'message-notification',
     to: recipient.email,
     subject: 'You have a new message',
     html: renderEmailHtml({
@@ -300,6 +303,7 @@ async function maybeSendFirstApplicationEmail(supabase, employerId, roleId, appl
   const { email } = await getEmployerContact(supabase, employerId)
 
   await sendEmail({
+    type: 'first-application',
     to: email,
     subject: 'You just got your first applicant. Here is how to get more from them',
     html: renderEmailHtml({
@@ -331,6 +335,7 @@ async function sendApplicationNotification(supabase, applicationId) {
   if (emails.length === 0) return { skipped: true }
 
   const result = await sendEmail({
+    type: 'application-notification',
     to: emails,
     subject: `New application for ${role.title}`,
     html: renderEmailHtml({
@@ -364,6 +369,7 @@ async function sendShortlistNotification(supabase, shortlistId) {
   const candidateUser = unwrap(await supabase.from('users').select('email').eq('id', candidate.user_id).single())
 
   return sendEmail({
+    type: 'shortlist-notification',
     to: candidateUser.email,
     subject: "You've been shortlisted",
     html: renderEmailHtml({
@@ -392,6 +398,7 @@ async function sendRejectionNotification(supabase, applicationId) {
   const companyName = role.employer_profiles?.company_name || 'the company'
 
   return sendEmail({
+    type: 'rejection-notification',
     to: email,
     subject: `Update on your application to ${companyName}`,
     html: renderEmailHtml({
@@ -499,6 +506,7 @@ async function sendCustomStageNotification(supabase, applicationId) {
   )
 
   return sendEmail({
+    type: 'custom-stage-notification',
     to: email,
     subject: `Your application at ${companyName} is moving forward`,
     html: emailHtml,
@@ -517,6 +525,7 @@ async function sendTeamInvite(supabase, teamMemberId) {
   const companyName = teamMember.employer_profiles?.company_name || 'their company'
 
   return sendEmail({
+    type: 'team-invite',
     to: teamMember.invited_email,
     subject: `You've been invited to join ${companyName} on Mellow`,
     html: renderEmailHtml({
@@ -560,6 +569,7 @@ async function sendRoleStatusChangeNotification(supabase, roleId) {
   const verb = role.status === 'paused' ? 'paused' : 'closed'
 
   return sendEmail({
+    type: 'role-status-changed',
     to: emails,
     subject: `${role.title} was ${verb}`,
     html: renderEmailHtml({
@@ -584,6 +594,7 @@ async function sendQuestionAskedNotification(supabase, questionId) {
   const companyName = employer.company_name || 'A company'
 
   return sendEmail({
+    type: 'question-asked',
     to: email,
     subject: `${companyName} has a question for you`,
     html: renderEmailHtml({

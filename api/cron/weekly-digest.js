@@ -97,6 +97,7 @@ async function sendTalentDigests(supabase, since) {
     const { email } = await getCandidateContact(supabase, candidate.id)
 
     await sendEmail({
+      type: 'weekly-digest-candidate',
       to: email,
       subject: 'Your Mellow week in review',
       html: renderEmailHtml({
@@ -203,6 +204,7 @@ async function sendEmployerDigests(supabase, since) {
     if (!claimed) continue
 
     await sendEmail({
+      type: 'weekly-digest-employer',
       to: emails,
       subject: 'Your Mellow hiring update',
       html: renderEmailHtml({

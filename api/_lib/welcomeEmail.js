@@ -10,6 +10,7 @@ import { firstNameOf } from './profileLinkEmails.js'
 // so a wording change happens in one place.
 export async function sendLiveWelcomeEmail(to, fullName) {
   await sendEmail({
+    type: 'candidate-welcome',
     to,
     subject: 'Welcome to Mellow',
     html: renderEmailHtml({

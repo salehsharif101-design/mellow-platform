@@ -89,6 +89,7 @@ export default async function handler(req, res) {
 
   try {
     await sendEmail({
+      type: 'waitlist',
       to: email,
       subject: 'Mellow is live - come meet people, not documents',
       html: renderEmailHtml({

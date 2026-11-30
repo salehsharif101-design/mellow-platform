@@ -52,6 +52,7 @@ async function sendMeetingFollowUps(supabase) {
     ])
 
     await sendEmail({
+      type: 'meeting-follow-up',
       to: employerEmail,
       subject: `Did you connect with ${candidateName}?`,
       html: renderEmailHtml({
@@ -124,6 +125,7 @@ async function sendSecondFollowUps(supabase) {
     ])
 
     await sendEmail({
+      type: 'meeting-second-follow-up',
       to: employerEmail,
       subject: `Any updates on ${candidateName}?`,
       html: renderEmailHtml({
@@ -184,6 +186,7 @@ async function sendTalentNudges(supabase) {
     const { email } = await getCandidateContact(supabase, meeting.candidate_id)
 
     await sendEmail({
+      type: 'talent-nudge',
       to: email,
       subject: 'Keep going',
       html: renderEmailHtml({

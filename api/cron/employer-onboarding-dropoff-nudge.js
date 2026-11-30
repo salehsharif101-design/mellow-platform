@@ -80,6 +80,7 @@ export default async function handler(req, res) {
       const employerUser = unwrap(await supabase.from('users').select('email').eq('id', employer.user_id).single())
 
       await sendEmail({
+        type: 'employer-onboarding-dropoff-nudge',
         to: employerUser.email,
         subject: 'Your Mellow company profile is waiting for you',
         html: renderEmailHtml({

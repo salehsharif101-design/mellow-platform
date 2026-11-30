@@ -72,6 +72,7 @@ export default async function handler(req, res) {
       const employerUser = unwrap(await supabase.from('users').select('email').eq('id', employer.user_id).single())
 
       await sendEmail({
+        type: 'work-video-nudge',
         to: employerUser.email,
         subject: 'Have you checked their work videos yet?',
         html: renderEmailHtml({

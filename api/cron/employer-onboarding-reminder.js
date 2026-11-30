@@ -89,6 +89,7 @@ export default async function handler(req, res) {
         const name = String(employer.company_name || '').trim()
 
         await sendEmail({
+          type: 'employer-onboarding-reminder',
           to: employerUser.email,
           subject: 'You’re one step away from hiring',
           html: renderEmailHtml({
