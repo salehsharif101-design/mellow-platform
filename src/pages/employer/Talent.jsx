@@ -352,6 +352,9 @@ export default function TalentFeed() {
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
+    // The username is the Latin spelling of a name written in another script,
+    // so it's searched too, with its hyphens (and any typed) read as spaces.
+    const usernameQuery = q.replace(/-/g, ' ').trim()
     const matches = candidates.filter((c) => {
       const matchesSearch =
         !q ||
@@ -359,7 +362,8 @@ export default function TalentFeed() {
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
-          .includes(q)
+          .includes(q) ||
+        (usernameQuery !== '' && (c.username || '').toLowerCase().replace(/-/g, ' ').includes(usernameQuery))
       const matchesSkills = activeSkills.size === 0 || c.skills.some((s) => activeSkills.has(s))
       const matchesAvailability = activeAvailability.size === 0 || activeAvailability.has(c.availability)
       const matchesWorkStyle = activeWorkStyle.size === 0 || (c.work_style || []).some((w) => activeWorkStyle.has(w))
