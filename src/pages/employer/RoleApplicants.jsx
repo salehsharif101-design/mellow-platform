@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
@@ -60,6 +60,93 @@ function parseStageValue(value, roleId, stages) {
 
 function stageValueFor(application) {
   return application.custom_stage_id ? `custom:${application.custom_stage_id}` : application.status
+}
+
+// The skill chips, collapsed to their first row with the talent feed's "Show
+// more" / "Show less" link. How many fit on that row depends on the screen,
+// so it's measured. Chips below it are made invisible as well as clipped, so
+// they can't be tabbed to.
+function SkillFilter({ skills, activeSkills, onToggle }) {
+  const [showAll, setShowAll] = useState(false)
+  // Index of the first chip past the first row (skills.length if all fit),
+  // and the height of that first row.
+  const [firstRow, setFirstRow] = useState({ count: skills.length, height: null })
+  const rowRef = useRef(null)
+
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    let cancelled = false
+    function measure() {
+      if (cancelled) return
+      const chips = [...row.querySelectorAll('button')]
+      if (chips.length === 0) return
+      const next = chips.findIndex((chip) => chip.offsetTop > chips[0].offsetTop)
+      const count = next === -1 ? chips.length : next
+      const height = chips[0].offsetTop + chips[0].offsetHeight
+      setFirstRow((prev) => (prev.count === count && prev.height === height ? prev : { count, height }))
+    }
+    measure()
+    // Chip widths change once the web font arrives, and rows with the screen.
+    document.fonts?.ready.then(measure)
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    return () => {
+      cancelled = true
+      observer.disconnect()
+    }
+  }, [skills])
+
+  const hidden = skills.slice(firstRow.count)
+  const hiddenSelected = hidden.filter((skill) => activeSkills.has(skill)).length
+  const collapsed = !showAll && hidden.length > 0
+
+  return (
+    <div style={{ marginTop: 24 }}>
+      <div
+        ref={rowRef}
+        style={{
+          display: 'flex',
+          gap: 8,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          position: 'relative',
+          overflow: 'hidden',
+          maxHeight: collapsed ? firstRow.height : 'none',
+        }}
+      >
+        <span style={{ fontSize: 13, color: 'var(--color-text-muted)', fontWeight: 600 }}>Filter by skill:</span>
+        {skills.map((skill, index) => (
+          <button
+            key={skill}
+            type="button"
+            onClick={() => onToggle(skill)}
+            aria-pressed={activeSkills.has(skill)}
+            className="tag"
+            style={{
+              border: 'none',
+              cursor: 'pointer',
+              background: activeSkills.has(skill) ? 'var(--color-primary)' : 'var(--color-bg-soft)',
+              color: activeSkills.has(skill) ? '#fff' : 'var(--color-primary)',
+              visibility: collapsed && index >= firstRow.count ? 'hidden' : 'visible',
+            }}
+          >
+            {skill}
+          </button>
+        ))}
+      </div>
+      {hidden.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((prev) => !prev)}
+          style={{ background: 'none', border: 'none', color: 'var(--color-primary)', fontSize: 13, fontWeight: 600, padding: 0, marginTop: 10, cursor: 'pointer' }}
+        >
+          {showAll
+            ? 'Show less'
+            : `Show more (${hidden.length})${hiddenSelected > 0 ? ` · ${hiddenSelected} selected` : ''}`}
+        </button>
+      )}
+    </div>
+  )
 }
 
 export default function RoleApplicants() {
@@ -560,27 +647,7 @@ export default function RoleApplicants() {
         />
       ) : (
         <>
-          {allSkills.length > 0 && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 24, alignItems: 'center' }}>
-              <span style={{ fontSize: 13, color: 'var(--color-text-muted)', fontWeight: 600 }}>Filter by skill:</span>
-              {allSkills.map((skill) => (
-                <button
-                  key={skill}
-                  type="button"
-                  onClick={() => toggleSkill(skill)}
-                  className="tag"
-                  style={{
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: activeSkills.has(skill) ? 'var(--color-primary)' : 'var(--color-bg-soft)',
-                    color: activeSkills.has(skill) ? '#fff' : 'var(--color-primary)',
-                  }}
-                >
-                  {skill}
-                </button>
-              ))}
-            </div>
-          )}
+          {allSkills.length > 0 && <SkillFilter skills={allSkills} activeSkills={activeSkills} onToggle={toggleSkill} />}
 
           {filtered.length === 0 ? (
             <p style={{ marginTop: 32, color: 'var(--color-text-muted)' }}>No applicants match that filter.</p>
