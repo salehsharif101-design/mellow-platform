@@ -169,7 +169,7 @@ async function sendRoleLiveNotification(supabase, roleId) {
       to: emails,
       subject: `Your ${role.title} role is live`,
       html: renderEmailHtml({
-        heading: 'Start finding candidates',
+        heading: 'Start finding talent',
         bodyText:
           'Employers who add a company video get more applications. Talent wants to know who they will be working with before they apply, a 60-second video gives them exactly that. It takes two minutes to record and makes your role stand out from every other posting.',
         ctaLabel: 'View your role',
@@ -187,7 +187,7 @@ async function sendRoleLiveNotification(supabase, roleId) {
     to: emails,
     subject: `Your ${role.title} role is live`,
     html: renderEmailHtml({
-      heading: 'Start finding candidates',
+      heading: 'Start finding talent',
       bodyText: `Your ${escapeHtml(role.title)} role has been posted successfully. Talent can now discover and apply to it on Mellow. Share it widely to get the best applications.`,
       ctaLabel: 'View your role',
       ctaUrl: `${SITE_URL}/jobs/${role.slug}`,
