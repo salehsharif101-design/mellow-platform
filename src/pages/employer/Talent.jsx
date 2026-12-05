@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigationType } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
@@ -28,6 +28,11 @@ const VIEW_MODE_KEY = 'mellow_talent_view_mode'
 const SWIPE_THRESHOLD = 80
 const SKILLS_SHOWN_COLLAPSED = 10
 const SKIPPED_KEY_PREFIX = 'mellow_talent_skipped_'
+// Cards (and so their photos and videos) are rendered this many at a time,
+// the next batch as the end of the feed approaches. Every candidate is still
+// fetched at once: ranking, search and filters work on the whole list.
+const PAGE_SIZE = 20
+const LOAD_AHEAD_MARGIN = '600px'
 
 // Quick Screen's "skip" is a per-employer, per-browser preference (not
 // synced anywhere server-side) — just enough so a skipped candidate
@@ -165,6 +170,14 @@ export default function TalentFeed() {
   const [selectedRoleId, setSelectedRoleId] = useState('')
   const [messagingCandidate, setMessagingCandidate] = useState(null)
 
+  // Coming back with the browser's back button shows as many cards as before,
+  // so the scroll position can be restored. Any other visit starts at one page.
+  const navigationType = useNavigationType()
+  const shownKey = user ? `talent-shown:${user.id}` : null
+  const [visibleCount, setVisibleCount] = useState(() => (navigationType === 'POP' && shownKey && getCachedPage(shownKey)) || PAGE_SIZE)
+  // The empty marker under the last card; null once everything is showing.
+  const [feedEnd, setFeedEnd] = useState(null)
+
   const [swipeMode, setSwipeMode] = useState(false)
   const [swipeIndex, setSwipeIndex] = useState(0)
   const [swipeSkippedIds, setSwipeSkippedIds] = useState(() => new Set())
@@ -178,6 +191,30 @@ export default function TalentFeed() {
   useEffect(() => {
     localStorage.setItem(VIEW_MODE_KEY, viewMode)
   }, [viewMode])
+
+  useEffect(() => {
+    if (shownKey) setCachedPage(shownKey, visibleCount)
+  }, [shownKey, visibleCount])
+
+  // Re-created after each batch, so it fires again if the marker is still
+  // within reach (a tall screen, or a very fast scroll).
+  useEffect(() => {
+    if (!feedEnd) return undefined
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisibleCount(Number.MAX_SAFE_INTEGER)
+      return undefined
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        observer.disconnect()
+        setVisibleCount((count) => count + PAGE_SIZE)
+      },
+      { rootMargin: LOAD_AHEAD_MARGIN },
+    )
+    observer.observe(feedEnd)
+    return () => observer.disconnect()
+  }, [feedEnd, visibleCount])
 
   useEffect(() => {
     if (!user) return
@@ -403,7 +440,12 @@ export default function TalentFeed() {
     rejectedIds,
   ])
 
+  function showFirstPage() {
+    setVisibleCount(PAGE_SIZE)
+  }
+
   function toggleSkill(skill) {
+    showFirstPage()
     setActiveSkills((prev) => {
       const next = new Set(prev)
       if (next.has(skill)) next.delete(skill)
@@ -413,6 +455,7 @@ export default function TalentFeed() {
   }
 
   function toggleAvailability(option) {
+    showFirstPage()
     setActiveAvailability((prev) => {
       const next = new Set(prev)
       if (next.has(option)) next.delete(option)
@@ -422,6 +465,7 @@ export default function TalentFeed() {
   }
 
   function toggleWorkStyle(option) {
+    showFirstPage()
     setActiveWorkStyle((prev) => {
       const next = new Set(prev)
       if (next.has(option)) next.delete(option)
@@ -646,7 +690,10 @@ export default function TalentFeed() {
             key={f.value}
             type="button"
             className={`view-toggle-btn${statusFilter === f.value ? ' active' : ''}`}
-            onClick={() => setStatusFilter(f.value)}
+            onClick={() => {
+              setStatusFilter(f.value)
+              showFirstPage()
+            }}
             aria-pressed={statusFilter === f.value}
           >
             {f.label}
@@ -662,7 +709,10 @@ export default function TalentFeed() {
           style={{ flex: '1 1 200px', width: 'auto', minWidth: 0 }}
           placeholder="Search by name, current role, skills, or location…"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(e) => {
+            setSearchQuery(e.target.value)
+            showFirstPage()
+          }}
         />
 
         {allSkills.length > 0 && (
@@ -700,7 +750,10 @@ export default function TalentFeed() {
               {activeSkills.size > 0 && (
                 <button
                   type="button"
-                  onClick={() => setActiveSkills(new Set())}
+                  onClick={() => {
+                    setActiveSkills(new Set())
+                    showFirstPage()
+                  }}
                   style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', fontSize: 13, fontWeight: 600, padding: 0, cursor: 'pointer' }}
                 >
                   Clear
@@ -734,6 +787,7 @@ export default function TalentFeed() {
                     checked={r.id === selectedRoleId}
                     onChange={() => {
                       setSelectedRoleId(r.id)
+                      showFirstPage()
                       close()
                     }}
                   />
@@ -785,7 +839,7 @@ export default function TalentFeed() {
         />
       ) : viewMode === 'grid' ? (
         <div className="compact-grid" style={{ marginTop: 24 }}>
-          {filtered.map((c) => {
+          {filtered.slice(0, visibleCount).map((c) => {
             const profileUrl = `/profile/${c.username || c.id}`
             const score = matchScoreFor(c)
             const isShortlisted = shortlistedIds.has(c.id)
@@ -894,7 +948,7 @@ export default function TalentFeed() {
             marginTop: 24,
           }}
         >
-          {filtered.map((c) => {
+          {filtered.slice(0, visibleCount).map((c) => {
             const score = matchScoreFor(c)
             return (
               <div key={c.id} className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, position: 'relative' }}>
@@ -997,6 +1051,8 @@ export default function TalentFeed() {
           })}
         </div>
       )}
+
+      {visibleCount < filtered.length && <div ref={setFeedEnd} aria-hidden="true" style={{ height: 1 }} />}
 
       {messagingCandidate && (
         <QuickMessageModal
