@@ -5,7 +5,7 @@ import { useNotifications } from '../../context/NotificationContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { notify } from '../../lib/notify.js'
 import { getCandidateStatusLabel, roleMatchesCandidate, daysUntil } from '../../lib/roleFormat.js'
-import { getCachedDashboard, setCachedDashboard } from '../../lib/dashboardCache.js'
+import { getCachedDashboard, setCachedDashboard, cacheStamp, discardCachedPages } from '../../lib/dashboardCache.js'
 import AddWorkVideoModal from '../../components/AddWorkVideoModal.jsx'
 import DashboardSkeleton from '../../components/DashboardSkeleton.jsx'
 import CompanyAvatar from '../../components/CompanyAvatar.jsx'
@@ -147,6 +147,7 @@ export default function CandidateDashboard() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       // The candidate profile and the received-messages list don't depend
       // on each other, so they're fetched together rather than one after
       // another.
@@ -532,7 +533,7 @@ export default function CandidateDashboard() {
           messagesReceivedCount: messagesReceivedTotal,
           feedItems: items,
           standingNudges,
-        })
+        }, stamp)
       }
     }
 
@@ -562,7 +563,10 @@ export default function CandidateDashboard() {
       .eq('id', profile.id)
       .select()
       .single()
-    if (data) setProfile(data)
+    if (data) {
+      discardCachedPages()
+      setProfile(data)
+    }
     setTogglingVisibility(false)
   }
 

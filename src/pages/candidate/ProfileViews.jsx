@@ -5,17 +5,23 @@ import { supabase } from '../../lib/supabase.js'
 import { formatRelativeTime } from '../../lib/roleFormat.js'
 import EmptyState from '../../components/EmptyState.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
+import { cacheStamp, getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
 
 export default function ProfileViews() {
   const { user } = useAuth()
-  const [entries, setEntries] = useState([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = user ? `profile-views:${user.id}` : null
+  const cached = cacheKey ? getCachedPage(cacheKey) : null
+  const [entries, setEntries] = useState(cached?.entries ?? [])
+  // Only a first visit shows the loading state. A return visit shows what was
+  // saved while load() refreshes it.
+  const [loading, setLoading] = useState(!cached)
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { data: candidate, error: candidateError } = await supabase
         .from('candidate_profiles')
         .select('id')
@@ -48,13 +54,16 @@ export default function ProfileViews() {
       if (viewerIds.length === 0) {
         setEntries([])
         setLoading(false)
+        setCachedPage(cacheKey, { entries: [] }, stamp)
         return
       }
 
-      const { data: employers } = await supabase
+      const { data: employers, error: employersError } = await supabase
         .from('employer_profiles')
         .select('user_id, company_name, logo_url, company_slug')
         .in('user_id', viewerIds)
+      // A failed refresh leaves the saved list on screen rather than emptying it.
+      if (employersError && cached) return
 
       const employerByUserId = Object.fromEntries((employers || []).map((e) => [e.user_id, e]))
 
@@ -75,11 +84,14 @@ export default function ProfileViews() {
       })
       const grouped = Array.from(byViewer.values()).sort((a, b) => new Date(b.viewed_at) - new Date(a.viewed_at))
 
-      setEntries(grouped.map((v) => ({ ...v, employer: employerByUserId[v.viewer_id] })))
+      const rows = grouped.map((v) => ({ ...v, employer: employerByUserId[v.viewer_id] }))
+      setEntries(rows)
       setLoading(false)
+      if (!employersError) setCachedPage(cacheKey, { entries: rows }, stamp)
     }
 
     load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   if (loading) return <PageLoading />

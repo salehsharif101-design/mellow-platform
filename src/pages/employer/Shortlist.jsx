@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
@@ -12,6 +12,7 @@ import CalendlyModal from '../../components/CalendlyModal.jsx'
 import { canEmbedMeetingLink, isSafeMeetingLink, openMeetingLinkInNewTab } from '../../lib/meetingLink.js'
 import { syncApplicationStatus } from '../../lib/shortlistSync.js'
 import PageLoading from '../../components/PageLoading.jsx'
+import { KEEP_ROLE_LIST, cacheStamp, discardCachedPages, getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
 
 const CANDIDATE_SELECT =
   'id, user_id, username, full_name, job_title, current_company, location, bio, headline, proud_of, skills, languages, availability, work_style, years_of_experience, intro_video_url, intro_video_width, intro_video_height, avatar_url, education_level, field_of_study, institution_name, graduation_year, linkedin_url, calendly_url, website_url'
@@ -29,10 +30,17 @@ function isDesktopViewport() {
 
 export default function Shortlist() {
   const { user } = useAuth()
-  const [employerId, setEmployerId] = useState(null)
-  const [entries, setEntries] = useState([])
-  const [workVideosByCandidate, setWorkVideosByCandidate] = useState({})
-  const [loading, setLoading] = useState(true)
+  const cacheKey = user ? `shortlist:${user.id}` : null
+  const cached = cacheKey ? getCachedPage(cacheKey) : null
+  const [employerId, setEmployerId] = useState(cached?.employerId ?? null)
+  const [entries, setEntries] = useState(cached?.entries ?? [])
+  const [workVideosByCandidate, setWorkVideosByCandidate] = useState(cached?.workVideosByCandidate ?? {})
+  // Only a first visit shows the loading state. A return visit shows what was
+  // saved while load() refreshes it.
+  const [loading, setLoading] = useState(!cached)
+  // Entries removed during this visit, so a refresh that was already on its way
+  // can't bring one back.
+  const removedIdsRef = useRef(new Set())
   const [error, setError] = useState('')
   const [removingId, setRemovingId] = useState(null)
   const [selectedEntryId, setSelectedEntryId] = useState(null)
@@ -52,6 +60,7 @@ export default function Shortlist() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { employerId: resolvedId } = await resolveEmployerId(user.id)
       if (!resolvedId) {
         setLoading(false)
@@ -77,16 +86,18 @@ export default function Shortlist() {
       // 'rejected' rather than being deleted — this page's job is to show
       // active shortlist entries, so those are filtered back out here
       // rather than rendered as if they were still active.
-      const active = (data || []).filter((e) => e.status !== 'rejected')
+      const active = (data || []).filter((e) => e.status !== 'rejected' && !removedIdsRef.current.has(e.id))
       setEntries(active)
 
       const candidateIds = active.map((e) => e.candidate_id)
+      const byCandidate = {}
+      let videosFailed = false
       if (candidateIds.length > 0) {
-        const { data: videos } = await supabase
+        const { data: videos, error: videosError } = await supabase
           .from('candidate_videos')
           .select('id, candidate_id, label, video_url, description')
           .in('candidate_id', candidateIds)
-        const byCandidate = {}
+        videosFailed = Boolean(videosError)
         ;(videos || []).forEach((v) => {
           if (!byCandidate[v.candidate_id]) byCandidate[v.candidate_id] = []
           byCandidate[v.candidate_id].push(v)
@@ -95,17 +106,23 @@ export default function Shortlist() {
       }
 
       setLoading(false)
+      if (!videosFailed) {
+        setCachedPage(cacheKey, { employerId: resolvedId, entries: active, workVideosByCandidate: byCandidate }, stamp)
+      }
     }
 
     load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   async function remove(shortlistId) {
     const entry = entries.find((e) => e.id === shortlistId)
     setActionError('')
     setRemovingId(shortlistId)
+    removedIdsRef.current.add(shortlistId)
     const { error: removeError } = await supabase.from('shortlists').delete().eq('id', shortlistId)
     if (!removeError) {
+      discardCachedPages({ keep: KEEP_ROLE_LIST })
       setEntries((prev) => prev.filter((e) => e.id !== shortlistId))
       setSelectedEntryId((prev) => (prev === shortlistId ? null : prev))
       // Otherwise the matching application (if any) keeps reading as
@@ -113,6 +130,7 @@ export default function Shortlist() {
       // role pipeline cards on the dashboard.
       await syncApplicationStatus(entry?.role_id, entry?.candidate_id, 'reviewing')
     } else {
+      removedIdsRef.current.delete(shortlistId)
       setActionError('Could not remove that candidate from the shortlist — please try again.')
     }
     setRemovingId(null)

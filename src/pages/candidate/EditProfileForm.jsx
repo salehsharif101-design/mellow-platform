@@ -9,6 +9,7 @@ import SkillsTagInput from '../../components/SkillsTagInput.jsx'
 import { deleteAccount } from '../../lib/deleteAccount.js'
 import { isValidMeetingLink, MEETING_LINK_ERROR } from '../../lib/meetingLink.js'
 import { shrinkImage } from '../../lib/shrinkImage.js'
+import { discardCachedPages } from '../../lib/dashboardCache.js'
 
 const PROFICIENCIES = ['basic', 'conversational', 'fluent', 'native']
 const EDUCATION_LEVELS = ['High School', 'Diploma', "Bachelor's", "Master's", 'PhD', 'Self-taught', 'Other']
@@ -178,6 +179,7 @@ export default function EditProfileForm({ profile, userId, onUpdated }) {
       // upload), so this reliably targets whatever was actually uploaded.
       supabase.storage.from('candidate-videos').remove([`${userId}/intro`]).catch(() => {})
     }
+    discardCachedPages()
     onUpdated(data)
     setSuccess(true)
     setTimeout(() => setSuccess(false), 3000)
@@ -328,6 +330,7 @@ function AvatarSection({ profile, userId, onUpdated }) {
         .select()
         .single()
       if (saveError) throw saveError
+      discardCachedPages()
       onUpdated(row)
       // Best-effort — the path is extension-free (see handleFileChange), so
       // this reliably targets whatever was actually uploaded rather than
@@ -374,6 +377,7 @@ function AvatarSection({ profile, userId, onUpdated }) {
         .select()
         .single()
       if (saveError) throw saveError
+      discardCachedPages()
       onUpdated(row)
     } catch (err) {
       setError(err.message)
@@ -455,7 +459,10 @@ function OpenToOpportunitiesSection({ profile, onUpdated }) {
       .select()
       .single()
     if (saveError) setError(saveError.message)
-    else onUpdated(data)
+    else {
+      discardCachedPages()
+      onUpdated(data)
+    }
     setSaving(false)
   }
 
@@ -1090,6 +1097,7 @@ function WorkVideosSection({ profile, userId }) {
   async function handleDelete(video) {
     const { error } = await supabase.from('candidate_videos').delete().eq('id', video.id)
     if (error) throw error
+    discardCachedPages()
     setVideos((prev) => prev.filter((v) => v.id !== video.id))
     setDeletingVideo(null)
 

@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId } from '../../lib/employerAccess.js'
 import { notify } from '../../lib/notify.js'
-import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
+import { getCachedPage, setCachedPage, cacheStamp, discardCachedPages } from '../../lib/dashboardCache.js'
 import ConfirmModal from '../../components/ConfirmModal.jsx'
 import ListPageSkeleton from '../../components/ListPageSkeleton.jsx'
 
@@ -42,6 +42,7 @@ export default function Team() {
   }, [user])
 
   async function load() {
+    const stamp = cacheStamp()
     const { employerId: resolvedId, isOwner: ownerFlag } = await resolveEmployerId(user.id)
     if (!resolvedId) {
       setLoading(false)
@@ -50,10 +51,20 @@ export default function Team() {
     setEmployerId(resolvedId)
     setIsOwner(ownerFlag)
 
-    // Neither query depends on the other's result — both only need
-    // resolvedId — so they go out together instead of one after another.
-    const [employerResult, membersResult] = await Promise.all([
-      supabase.from('employer_profiles').select('user_id').eq('id', resolvedId).maybeSingle(),
+    // The owner is the signed-in user, so their email can be read straight
+    // away. A teammate has to look up who the owner is first.
+    const readEmail = (id) => supabase.from('users').select('email').eq('id', id).maybeSingle()
+    const ownerRequest = ownerFlag
+      ? readEmail(user.id)
+      : supabase
+          .from('employer_profiles')
+          .select('user_id')
+          .eq('id', resolvedId)
+          .maybeSingle()
+          .then(({ data }) => (data?.user_id ? readEmail(data.user_id) : { data: null }))
+
+    const [ownerResult, membersResult] = await Promise.all([
+      ownerRequest,
       ownerFlag
         ? supabase
             .from('employer_team_members')
@@ -72,12 +83,8 @@ export default function Team() {
         : Promise.resolve({ data: [] }),
     ])
 
-    let email = ''
-    if (employerResult.data?.user_id) {
-      const { data: ownerUser } = await supabase.from('users').select('email').eq('id', employerResult.data.user_id).maybeSingle()
-      email = ownerUser?.email || ''
-      setOwnerEmail(email)
-    }
+    const email = ownerResult.data?.email || ''
+    if (email) setOwnerEmail(email)
 
     let memberRows = []
     if (ownerFlag) {
@@ -91,7 +98,7 @@ export default function Team() {
     setLoading(false)
 
     if (cacheKey) {
-      setCachedPage(cacheKey, { employerId: resolvedId, isOwner: ownerFlag, ownerEmail: email, members: memberRows })
+      setCachedPage(cacheKey, { employerId: resolvedId, isOwner: ownerFlag, ownerEmail: email, members: memberRows }, stamp)
     }
   }
 
@@ -177,6 +184,7 @@ export default function Team() {
         )
         return
       }
+      discardCachedPages({ keep: ['roles', 'new-role'] })
       notify('team-invite', { teamMemberId: data.id })
       setMembers((prev) => {
         const next = [...prev, data]
@@ -201,6 +209,7 @@ export default function Team() {
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || 'Failed to remove team member.')
+    discardCachedPages({ keep: ['roles', 'new-role'] })
     setMembers((prev) => {
       const next = prev.filter((m) => m.id !== removingMember.id)
       if (cacheKey) setCachedPage(cacheKey, { employerId, isOwner, ownerEmail, members: next })

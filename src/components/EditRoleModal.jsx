@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Modal from './Modal.jsx'
 import { supabase } from '../lib/supabase.js'
 import SkillsTagInput from './SkillsTagInput.jsx'
+import { discardCachedPages } from '../lib/dashboardCache.js'
 
 const ROLE_TYPES = ['full-time', 'part-time', 'contract', 'freelance']
 const CURRENCIES = ['BHD', 'AED', 'SAR', 'USD']
@@ -61,6 +62,7 @@ export default function EditRoleModal({ role, onClose, onSaved }) {
       setSaving(false)
       return
     }
+    discardCachedPages({ keep: ['team', 'new-role'] })
     onSaved(data)
   }
 

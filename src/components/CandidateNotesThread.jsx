@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { formatRelativeTime } from '../lib/roleFormat.js'
+import { KEEP_ROLE_LIST, discardCachedPages } from '../lib/dashboardCache.js'
 
 // Append-only note thread: every post is its own row (migration 0058),
 // nothing is ever edited or overwritten, and the whole team sees every
@@ -30,6 +31,7 @@ export default function CandidateNotesThread({ employerId, candidateId, roleId, 
       .single()
     setPosting(false)
     if (error) return
+    discardCachedPages({ keep: KEEP_ROLE_LIST })
     setDraft('')
     onPosted?.(data)
   }

@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import { notify } from '../lib/notify.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import Modal from './Modal.jsx'
+import { discardAfterMessage } from '../lib/dashboardCache.js'
 
 export default function QuickMessageModal({ recipientUserId, recipientLabel, onClose, onSent }) {
   const { user } = useAuth()
@@ -26,6 +27,7 @@ export default function QuickMessageModal({ recipientUserId, recipientLabel, onC
       setError(sendError.message)
       return
     }
+    discardAfterMessage(user.id, recipientUserId)
     notify('message-notification', { messageId: data.id })
     setSent(true)
     onSent?.(data)

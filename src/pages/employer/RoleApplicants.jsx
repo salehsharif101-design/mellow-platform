@@ -26,6 +26,7 @@ import {
 } from '../../lib/pipelineStages.js'
 import { daysLeftToAnswer, isPastDeadline, getAskQuestionAvailability } from '../../lib/videoQuestions.js'
 import PageLoading from '../../components/PageLoading.jsx'
+import { KEEP_ROLE_LIST, discardCachedPages } from '../../lib/dashboardCache.js'
 
 const QUESTION_STATUS_LABELS = { pending: 'Pending', answered: 'Answered', expired: 'Expired' }
 const QUESTION_STATUS_COLORS = {
@@ -201,14 +202,62 @@ export default function RoleApplicants() {
 
     async function load() {
       const { employerId } = await resolveEmployerId(user.id)
-      const { data: roleRow, error: roleError } = employerId
-        ? await supabase
-            .from('roles')
-            .select('id, title, employer_id, view_count, status')
-            .eq('id', roleId)
-            .eq('employer_id', employerId)
-            .maybeSingle()
-        : { data: null, error: null }
+      if (!employerId) {
+        setError('Role not found.')
+        setLoading(false)
+        return
+      }
+
+      // Everything is requested at once, except the activity log, which needs
+      // the applicants first. Nothing is shown or written until the role is
+      // confirmed to be this company's. (.then() is what sends a query.)
+      const appsRequest = supabase
+        .from('applications')
+        .select(
+          'id, status, custom_stage_id, applied_at, viewed_at, candidate_profiles(id, user_id, username, full_name, avatar_url, job_title, current_company, skills, years_of_experience, availability)',
+        )
+        .eq('role_id', roleId)
+        .order('applied_at', { ascending: false })
+        .then((result) => result)
+
+      const activityRequest = appsRequest.then(({ data }) => {
+        const candidateIds = (data || []).map((a) => a.candidate_profiles?.id).filter(Boolean)
+        if (candidateIds.length === 0) return { data: [] }
+        return supabase
+          .from('candidate_activity_log')
+          .select('id, candidate_id, event_type, detail, created_at')
+          .eq('employer_id', employerId)
+          .in('candidate_id', candidateIds)
+          .or(`role_id.eq.${roleId},role_id.is.null`)
+          .order('created_at', { ascending: false })
+      })
+
+      const [
+        { data: roleRow, error: roleError },
+        { data: apps, error: appsError },
+        { data: stagesData },
+        { data: notes },
+        { data: activity },
+        { data: hireRows },
+        { data: questions },
+      ] = await Promise.all([
+        supabase
+          .from('roles')
+          .select('id, title, employer_id, view_count, status')
+          .eq('id', roleId)
+          .eq('employer_id', employerId)
+          .maybeSingle(),
+        appsRequest,
+        supabase.from('role_pipeline_stages').select('id, name, position').eq('role_id', roleId).order('position', { ascending: true }),
+        supabase
+          .from('candidate_notes')
+          .select('id, candidate_id, author_email, body, created_at')
+          .eq('role_id', roleId)
+          .order('created_at', { ascending: false }),
+        activityRequest,
+        supabase.from('hires').select('candidate_id, confirmed_at').eq('role_id', roleId),
+        supabase.from('video_questions').select('*').eq('role_id', roleId).order('asked_at', { ascending: false }),
+      ])
 
       if (roleError || !roleRow) {
         setError('Role not found.')
@@ -217,44 +266,12 @@ export default function RoleApplicants() {
       }
       setRole(roleRow)
 
-      const { data: apps, error: appsError } = await supabase
-        .from('applications')
-        .select(
-          'id, status, custom_stage_id, applied_at, viewed_at, candidate_profiles(id, user_id, username, full_name, avatar_url, job_title, current_company, skills, years_of_experience, availability)',
-        )
-        .eq('role_id', roleId)
-        .order('applied_at', { ascending: false })
-
       if (appsError) {
         setError(appsError.message)
         setLoading(false)
         return
       }
       setApplications(apps || [])
-
-      const candidateIds = (apps || []).map((a) => a.candidate_profiles?.id).filter(Boolean)
-
-      const [{ data: stagesData }, { data: notes }, { data: activity }, { data: hireRows }, { data: questions }] = await Promise.all([
-        supabase.from('role_pipeline_stages').select('id, name, position').eq('role_id', roleId).order('position', { ascending: true }),
-        candidateIds.length > 0
-          ? supabase
-              .from('candidate_notes')
-              .select('id, candidate_id, author_email, body, created_at')
-              .eq('role_id', roleId)
-              .order('created_at', { ascending: false })
-          : Promise.resolve({ data: [] }),
-        candidateIds.length > 0
-          ? supabase
-              .from('candidate_activity_log')
-              .select('id, candidate_id, event_type, detail, created_at')
-              .eq('employer_id', roleRow.employer_id)
-              .in('candidate_id', candidateIds)
-              .or(`role_id.eq.${roleId},role_id.is.null`)
-              .order('created_at', { ascending: false })
-          : Promise.resolve({ data: [] }),
-        supabase.from('hires').select('candidate_id, confirmed_at').eq('role_id', roleId),
-        supabase.from('video_questions').select('*').eq('role_id', roleId).order('asked_at', { ascending: false }),
-      ])
 
       const seededStages = await ensureBuiltinStages(supabase, roleId, stagesData || [])
       setPipelineStages(seededStages)
@@ -352,6 +369,7 @@ export default function RoleApplicants() {
         )
         .select()
         .maybeSingle()
+      discardCachedPages({ keep: KEEP_ROLE_LIST })
       // ignoreDuplicates means an already-shortlisted candidate (e.g.
       // bounced through "reviewing" and back) returns no row here, so this
       // only ever fires for a genuinely new shortlist entry — otherwise
@@ -368,6 +386,7 @@ export default function RoleApplicants() {
         .eq('employer_id', role.employer_id)
         .eq('candidate_id', candidateId)
         .eq('role_id', role.id)
+      discardCachedPages({ keep: KEEP_ROLE_LIST })
       return 'unshortlisted'
     }
     return null
@@ -421,6 +440,7 @@ export default function RoleApplicants() {
       )
       return
     }
+    discardCachedPages({ keep: KEEP_ROLE_LIST })
 
     await changeStatus(applicationId, `custom:${stageId}`, { previousStatus: originalStatus, customStageName: name })
   }
@@ -450,6 +470,7 @@ export default function RoleApplicants() {
       .select()
       .single()
     if (!updateError) {
+      discardCachedPages({ keep: KEEP_ROLE_LIST })
       setApplications((prev) =>
         prev.map((a) => (a.id === applicationId ? { ...a, status: data.status, custom_stage_id: data.custom_stage_id } : a)),
       )
@@ -529,7 +550,12 @@ export default function RoleApplicants() {
     if (!a.viewed_at) {
       const now = new Date().toISOString()
       setApplications((prev) => prev.map((x) => (x.id === a.id ? { ...x, viewed_at: now } : x)))
-      supabase.from('applications').update({ viewed_at: now }).eq('id', a.id).then(() => {})
+      supabase
+        .from('applications')
+        .update({ viewed_at: now })
+        .eq('id', a.id)
+        // Only the dashboard counts what's been viewed.
+        .then(() => discardCachedPages({ only: ['employer'] }))
     }
   }
 
@@ -545,6 +571,7 @@ export default function RoleApplicants() {
     if (reopenErr) {
       setReopenError('Could not reopen this role — please try again.')
     } else {
+      discardCachedPages({ keep: ['team', 'new-role'] })
       setRole((prev) => ({ ...prev, ...data }))
     }
     setReopening(false)

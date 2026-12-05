@@ -10,6 +10,7 @@ import CompanyLinkIcons from '../../components/CompanyLinkIcons.jsx'
 import ShareButton from '../../components/ShareButton.jsx'
 import SaveRoleButton from '../../components/SaveRoleButton.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
+import { discardCachedPages } from '../../lib/dashboardCache.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -122,7 +123,10 @@ export default function RolePublic() {
     if (!candidateId || !role) return
     if (savedEntryId) {
       const { error: deleteError } = await supabase.from('saved_roles').delete().eq('id', savedEntryId)
-      if (!deleteError) setSavedEntryId(null)
+      if (!deleteError) {
+        discardCachedPages()
+        setSavedEntryId(null)
+      }
       return
     }
     const { data, error: insertError } = await supabase
@@ -135,7 +139,10 @@ export default function RolePublic() {
       })
       .select('id')
       .single()
-    if (!insertError) setSavedEntryId(data.id)
+    if (!insertError) {
+      discardCachedPages()
+      setSavedEntryId(data.id)
+    }
   }
 
   useEffect(() => {
@@ -172,6 +179,7 @@ export default function RolePublic() {
     if (insertError) {
       setError(insertError.message)
     } else {
+      discardCachedPages()
       setApplied(true)
       setAppliedStatus(data.status)
       notify('application-notification', { applicationId: data.id })

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId } from '../../lib/employerAccess.js'
-import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
+import { getCachedPage, setCachedPage, cacheStamp, discardCachedPages } from '../../lib/dashboardCache.js'
 import { notify } from '../../lib/notify.js'
 import EditRoleModal from '../../components/EditRoleModal.jsx'
 import ConfirmModal from '../../components/ConfirmModal.jsx'
@@ -46,13 +46,14 @@ export default function EmployerRoles() {
   }, [user])
 
   async function load() {
+    const stamp = cacheStamp()
     const { employerId } = await resolveEmployerId(user.id)
     if (!employerId) {
       setLoading(false)
       return
     }
 
-    const [introResult, rolesResult] = await Promise.all([
+    const [introResult, rolesResult, appsResult] = await Promise.all([
       // Best-effort: the video nudge banner is non-critical, so a failure
       // here (e.g. the column not existing yet on an older schema)
       // shouldn't block the rest of the page from loading.
@@ -61,6 +62,15 @@ export default function EmployerRoles() {
         () => ({ data: null }),
       ),
       supabase.from('roles').select('*').eq('employer_id', employerId).order('created_at', { ascending: false }),
+      // Only applicants whose candidate profile is live: employers can't read
+      // non-live profiles, so those applications never show in the pipeline.
+      // Matched to this company through the roles join, so it doesn't have to
+      // wait for the list of roles.
+      supabase
+        .from('applications')
+        .select('role_id, candidate_profiles!inner(is_live), roles!inner(employer_id)')
+        .eq('roles.employer_id', employerId)
+        .eq('candidate_profiles.is_live', true),
     ])
 
     const hasIntro = !!introResult.data?.intro_video_url
@@ -74,20 +84,10 @@ export default function EmployerRoles() {
     const myRoles = rolesResult.data
     setRoles(myRoles)
 
-    const roleIds = myRoles.map((r) => r.id)
-    let counts = {}
-    if (roleIds.length > 0) {
-      // Only applicants whose candidate profile is live: employers can't read
-      // non-live profiles, so those applications never show in the pipeline.
-      const { data: apps } = await supabase
-        .from('applications')
-        .select('role_id, candidate_profiles!inner(is_live)')
-        .eq('candidate_profiles.is_live', true)
-        .in('role_id', roleIds)
-      ;(apps || []).forEach((a) => {
-        counts[a.role_id] = (counts[a.role_id] || 0) + 1
-      })
-    }
+    const counts = {}
+    ;(appsResult.data || []).forEach((a) => {
+      counts[a.role_id] = (counts[a.role_id] || 0) + 1
+    })
     // Always set (even to {} when there are no roles left) — otherwise
     // deleting the last role leaves the previous counts in state while an
     // empty object gets written to the cache below, so state and cache
@@ -97,7 +97,7 @@ export default function EmployerRoles() {
     setLoading(false)
 
     if (cacheKey) {
-      setCachedPage(cacheKey, { roles: myRoles, applicationCounts: counts, hasIntroVideo: hasIntro })
+      setCachedPage(cacheKey, { roles: myRoles, applicationCounts: counts, hasIntroVideo: hasIntro }, stamp)
     }
   }
 
@@ -112,6 +112,7 @@ export default function EmployerRoles() {
       .select()
       .single()
     if (!updateError) {
+      discardCachedPages({ keep: ['team', 'new-role'] })
       setRoles((prev) => prev.map((r) => (r.id === role.id ? data : r)))
       // Only pause/close is worth telling the rest of the team about —
       // reopening isn't routed through here at all (RoleApplicants.jsx's
@@ -131,6 +132,7 @@ export default function EmployerRoles() {
   async function handleDelete(role) {
     const { error: deleteError } = await supabase.from('roles').delete().eq('id', role.id)
     if (deleteError) throw deleteError
+    discardCachedPages({ keep: ['team', 'new-role'] })
     setRoles((prev) => prev.filter((r) => r.id !== role.id))
     setDeletingRole(null)
   }

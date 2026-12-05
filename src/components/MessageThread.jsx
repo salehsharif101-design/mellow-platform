@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase.js'
 import { notify } from '../lib/notify.js'
 import CandidateAvatar from './CandidateAvatar.jsx'
 import CompanyAvatar from './CompanyAvatar.jsx'
+import { discardAfterMessage, discardCachedPages } from '../lib/dashboardCache.js'
 
 // The composer grows with its text up to this height, then scrolls.
 const COMPOSER_MAX_HEIGHT = 160
@@ -92,6 +93,8 @@ export default function MessageThread({
       const unreadIds = data.filter((m) => myIdList.includes(m.recipient_id) && !m.read_at).map((m) => m.id)
       if (unreadIds.length > 0) {
         await supabase.from('messages').update({ read_at: new Date().toISOString() }).in('id', unreadIds)
+        // Both dashboards count unread messages.
+        discardCachedPages({ only: ['employer', 'candidate'] })
         refreshNotifications()
       }
     }
@@ -118,6 +121,7 @@ export default function MessageThread({
     if (sendError) {
       setError(sendError.message)
     } else {
+      discardAfterMessage(user.id, recipientId)
       setMessages((prev) => [...prev, data])
       setBody('')
       notify('message-notification', { messageId: data.id })

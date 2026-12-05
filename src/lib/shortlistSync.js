@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js'
 import { reviewingStageId, shortlistedStageId } from './pipelineStages.js'
+import { KEEP_ROLE_LIST, discardCachedPages } from './dashboardCache.js'
 
 // The reverse direction of RoleApplicants.jsx's own syncShortlist() (which
 // pushes an application's status onto the shortlists table). Called when a
@@ -35,4 +36,5 @@ export async function syncApplicationStatus(roleId, candidateId, status) {
     .update({ status, custom_stage_id: customStageId })
     .eq('role_id', roleId)
     .eq('candidate_id', candidateId)
+  discardCachedPages({ keep: KEEP_ROLE_LIST })
 }

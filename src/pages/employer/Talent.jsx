@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
 import { notify } from '../../lib/notify.js'
-import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
+import { getCachedPage, setCachedPage, KEEP_ROLE_LIST, cacheStamp, discardCachedPages, updateCachedPage } from '../../lib/dashboardCache.js'
 import { calculateMatchScore } from '../../lib/matchScore.js'
 import EmptyState from '../../components/EmptyState.jsx'
 import VideoPlayCard from '../../components/VideoPlayCard.jsx'
@@ -220,6 +220,7 @@ export default function TalentFeed() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { employerId: resolvedId } = await resolveEmployerId(user.id)
       if (!resolvedId) {
         setError('Finish setting up your company profile before browsing talent.')
@@ -234,6 +235,7 @@ export default function TalentFeed() {
         { data: rolesData },
         { data: rejectedApps, error: rejectedError },
         { data: sentMessages, error: messagesError },
+        { data: videoRows },
       ] = await Promise.all([
           supabase
             .from('candidate_profiles')
@@ -273,6 +275,15 @@ export default function TalentFeed() {
           getEmployerMessageUserIds(resolvedId).then((ids) =>
             supabase.from('messages').select('recipient_id').in('sender_id', ids),
           ),
+          // Work videos, matched to the feed through the candidate join so
+          // they don't have to wait for the candidate list. A row for someone
+          // the feed doesn't show is simply never looked up.
+          supabase
+            .from('candidate_videos')
+            .select('candidate_id, candidate_profiles!inner(is_live)')
+            .eq('candidate_profiles.is_live', true)
+            .eq('candidate_profiles.is_open_to_opportunities', true)
+            .not('candidate_profiles.intro_video_url', 'is', null),
         ])
 
       if (candidatesError) {
@@ -321,18 +332,11 @@ export default function TalentFeed() {
       const roles = rolesData || []
       setMyRoles(roles)
 
-      const candidateIds = (liveCandidates || []).map((c) => c.id)
-      let counts = {}
-      if (candidateIds.length > 0) {
-        const { data: videoRows } = await supabase
-          .from('candidate_videos')
-          .select('candidate_id')
-          .in('candidate_id', candidateIds)
-        ;(videoRows || []).forEach((v) => {
-          counts[v.candidate_id] = (counts[v.candidate_id] || 0) + 1
-        })
-        setWorkVideoCounts(counts)
-      }
+      const counts = {}
+      ;(videoRows || []).forEach((v) => {
+        counts[v.candidate_id] = (counts[v.candidate_id] || 0) + 1
+      })
+      setWorkVideoCounts(counts)
 
       setLoading(false)
 
@@ -346,7 +350,7 @@ export default function TalentFeed() {
           untickedIds: unticked,
           workVideoCounts: counts,
           myRoles: roles,
-        })
+        }, stamp)
       }
     }
 
@@ -483,6 +487,12 @@ export default function TalentFeed() {
       .insert({ employer_id: employerId, candidate_id: candidateId })
       .select()
       .single()
+    if (!insertError || insertError.code === '23505') {
+      // The feed keeps its saved copy, with the new shortlist in it, so coming
+      // back to it is still instant.
+      discardCachedPages({ keep: [...KEEP_ROLE_LIST, 'talent'] })
+      updateCachedPage(cacheKey, (feed) => ({ ...feed, shortlistedIds: [...new Set([...feed.shortlistedIds, candidateId])] }))
+    }
     if (!insertError) {
       setShortlistedIds((prev) => new Set(prev).add(candidateId))
       notify('shortlist-notification', { shortlistId: data.id })

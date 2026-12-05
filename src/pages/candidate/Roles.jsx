@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { notify } from '../../lib/notify.js'
 import { formatDeadline, formatSalary, scoreRoleForCandidate } from '../../lib/roleFormat.js'
-import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
+import { getCachedPage, setCachedPage, cacheStamp, discardCachedPages, updateCachedPage } from '../../lib/dashboardCache.js'
 import EmptyState from '../../components/EmptyState.jsx'
 import Modal from '../../components/Modal.jsx'
 import VideoPlayCard from '../../components/VideoPlayCard.jsx'
@@ -412,6 +412,7 @@ export default function BrowseRoles() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { data: candidate, error: candidateError } = await supabase
         .from('candidate_profiles')
         .select('id, skills, job_title, work_style, availability, location, years_of_experience')
@@ -491,7 +492,7 @@ export default function BrowseRoles() {
           roles: activeRoles,
           appliedRoleIds: appliedIds,
           savedEntries: savedRows,
-        })
+        }, stamp)
       }
     }
 
@@ -538,12 +539,24 @@ export default function BrowseRoles() {
     return searchedRoles.filter((role) => !recommendedIds.has(role.id))
   }, [searchedRoles, recommended])
 
+  // After saving or applying: other pages' saved copies are discarded, and this
+  // page's is updated so coming back to it is still instant.
+  function keepSavedCopy(update) {
+    discardCachedPages({ keep: ['candidate-roles'] })
+    updateCachedPage(cacheKey, update)
+  }
+
+  function removeFromSaved(entryId) {
+    keepSavedCopy((page) => ({ ...page, savedEntries: page.savedEntries.filter((s) => s.id !== entryId) }))
+    setSavedEntries((prev) => prev.filter((s) => s.id !== entryId))
+  }
+
   async function toggleSave(role) {
     setActionError('')
     const existing = savedEntries.find((s) => s.role_id === role.id)
     if (existing) {
       const { error: deleteError } = await supabase.from('saved_roles').delete().eq('id', existing.id)
-      if (!deleteError) setSavedEntries((prev) => prev.filter((s) => s.id !== existing.id))
+      if (!deleteError) removeFromSaved(existing.id)
       else setActionError('Could not unsave that role — please try again.')
       return
     }
@@ -557,14 +570,16 @@ export default function BrowseRoles() {
       })
       .select(SAVED_ROLES_SELECT)
       .single()
-    if (!insertError) setSavedEntries((prev) => [data, ...prev])
-    else setActionError('Could not save that role — please try again.')
+    if (!insertError) {
+      keepSavedCopy((page) => ({ ...page, savedEntries: [data, ...page.savedEntries] }))
+      setSavedEntries((prev) => [data, ...prev])
+    } else setActionError('Could not save that role — please try again.')
   }
 
   async function removeSaved(entryId) {
     setActionError('')
     const { error: deleteError } = await supabase.from('saved_roles').delete().eq('id', entryId)
-    if (!deleteError) setSavedEntries((prev) => prev.filter((s) => s.id !== entryId))
+    if (!deleteError) removeFromSaved(entryId)
     else setActionError('Could not remove that saved role — please try again.')
   }
 
@@ -598,6 +613,7 @@ export default function BrowseRoles() {
       .select()
       .single()
     if (!insertError) {
+      keepSavedCopy((page) => ({ ...page, appliedRoleIds: [...page.appliedRoleIds, roleId] }))
       setAppliedRoleIds((prev) => new Set(prev).add(roleId))
       notify('application-notification', { applicationId: data.id })
     } else {

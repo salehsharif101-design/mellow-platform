@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase.js'
 import Modal from './Modal.jsx'
 import ConfirmModal from './ConfirmModal.jsx'
 import { STATUS_COLORS, statusForStage, shortlistedStageId, reviewingStageId } from '../lib/pipelineStages.js'
+import { KEEP_ROLE_LIST, discardCachedPages } from '../lib/dashboardCache.js'
 
 // New and Rejected are the only two stages that are never rows in
 // role_pipeline_stages — they're fixed, hardcoded here to render locked at
@@ -73,6 +74,7 @@ export default function ManageStagesModal({ roleId, stages, applications, onClos
     onStagesUpdated(stages.map((s) => (s.id === stage.id ? { ...s, name: trimmed } : s)))
 
     const { error: updateError } = await supabase.from('role_pipeline_stages').update({ name: trimmed }).eq('id', stage.id)
+    discardCachedPages({ keep: KEEP_ROLE_LIST })
     if (updateError) {
       onStagesUpdated(previous)
       setError('Could not rename that stage — please try again.')
@@ -100,6 +102,7 @@ export default function ManageStagesModal({ roleId, stages, applications, onClos
       supabase.from('role_pipeline_stages').update({ position: target.position }).eq('id', current.id),
       supabase.from('role_pipeline_stages').update({ position: current.position }).eq('id', target.id),
     ])
+    discardCachedPages({ keep: KEEP_ROLE_LIST })
     if (err1 || err2) {
       onStagesUpdated(previous)
       setError('Could not reorder stages — please try again.')
@@ -137,11 +140,13 @@ export default function ManageStagesModal({ roleId, stages, applications, onClos
         .update({ status: destStatus, custom_stage_id: destination.id })
         .eq('custom_stage_id', stage.id)
       if (moveError) throw new Error('Could not move candidates out of that stage — please try again.')
+      discardCachedPages({ keep: KEEP_ROLE_LIST })
       onStageDeleted(stage.id, destination)
     }
 
     const { error: deleteError } = await supabase.from('role_pipeline_stages').delete().eq('id', stage.id)
     if (deleteError) throw new Error('Could not delete that stage — please try again.')
+    discardCachedPages({ keep: KEEP_ROLE_LIST })
 
     onStagesUpdated(stages.filter((s) => s.id !== stage.id))
     setDeletingStage(null)

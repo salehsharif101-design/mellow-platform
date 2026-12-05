@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Modal from './Modal.jsx'
 import { supabase } from '../lib/supabase.js'
+import { discardCachedPages } from '../lib/dashboardCache.js'
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024
 const ACCEPTED_TYPES = ['video/mp4', 'video/quicktime', 'video/webm']
@@ -65,6 +66,7 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
         .select()
         .single()
       if (insertError) throw insertError
+      discardCachedPages()
 
       onAdded(row)
       setUploaded(true)

@@ -8,6 +8,7 @@ import { CUSTOM_STAGE_COLOR } from '../../lib/pipelineStages.js'
 import CandidateAvatar from '../../components/CandidateAvatar.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
+import { cacheStamp, getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
 
 const STATUS_LABELS = { applied: 'New', reviewing: 'Reviewing', shortlisted: 'Shortlisted', rejected: 'Rejected' }
 const STATUS_COLORS = {
@@ -25,27 +26,36 @@ export default function AllApplicants() {
   const { user } = useAuth()
   const navigate = useNavigate()
 
-  const [applications, setApplications] = useState([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = user ? `applicants:${user.id}` : null
+  const cached = cacheKey ? getCachedPage(cacheKey) : null
+
+  const [applications, setApplications] = useState(cached?.applications ?? [])
+  // Only a first visit shows the loading state. A return visit shows what was
+  // saved while load() refreshes it.
+  const [loading, setLoading] = useState(!cached)
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { employerId } = await resolveEmployerId(user.id)
       if (!employerId) {
         setLoading(false)
         return
       }
 
-      const { data: roles } = await supabase.from('roles').select('id, title').eq('employer_id', employerId)
+      const { data: roles, error: rolesError } = await supabase.from('roles').select('id, title').eq('employer_id', employerId)
+      // A failed refresh leaves the saved list on screen rather than emptying it.
+      if (rolesError && cached) return
       const roleIds = (roles || []).map((r) => r.id)
       const roleTitleById = Object.fromEntries((roles || []).map((r) => [r.id, r.title]))
 
       if (roleIds.length === 0) {
         setApplications([])
         setLoading(false)
+        if (!rolesError) setCachedPage(cacheKey, { applications: [] }, stamp)
         return
       }
 
@@ -63,21 +73,22 @@ export default function AllApplicants() {
         // in a renamed/custom stage showed the generic "Reviewing" label
         // here even though RoleApplicants.jsx (the per-role view) already
         // resolves and shows their real stage name.
-        const { data: stages } = await supabase.from('role_pipeline_stages').select('id, name').in('role_id', roleIds)
+        const { data: stages, error: stagesError } = await supabase.from('role_pipeline_stages').select('id, name').in('role_id', roleIds)
         const stageNameById = new Map((stages || []).map((s) => [s.id, s.name]))
-        setApplications(
-          (apps || []).map((a) => ({
-            ...a,
-            roleTitle: roleTitleById[a.role_id],
-            customStageName: a.custom_stage_id ? stageNameById.get(a.custom_stage_id) : null,
-          })),
-        )
+        const rows = (apps || []).map((a) => ({
+          ...a,
+          roleTitle: roleTitleById[a.role_id],
+          customStageName: a.custom_stage_id ? stageNameById.get(a.custom_stage_id) : null,
+        }))
+        setApplications(rows)
+        if (!stagesError) setCachedPage(cacheKey, { applications: rows }, stamp)
       }
 
       setLoading(false)
     }
 
     load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   if (loading) return <PageLoading />

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { getCandidateStatusLabel } from '../../lib/roleFormat.js'
-import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
+import { getCachedPage, setCachedPage, cacheStamp } from '../../lib/dashboardCache.js'
 import { ANSWER_WINDOW_DAYS, isPastDeadline } from '../../lib/videoQuestions.js'
 import EmptyState from '../../components/EmptyState.jsx'
 import ListPageSkeleton from '../../components/ListPageSkeleton.jsx'
@@ -142,6 +142,7 @@ export default function Applications() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { data: candidate, error: candidateError } = await supabase
         .from('candidate_profiles')
         .select('id')
@@ -188,7 +189,7 @@ export default function Applications() {
       setQuestionsByRole(questionsByRoleId)
       setLoading(false)
 
-      if (cacheKey) setCachedPage(cacheKey, { applications: data, questionsByRole: questionsByRoleId })
+      if (cacheKey) setCachedPage(cacheKey, { applications: data, questionsByRole: questionsByRoleId }, stamp)
     }
 
     load()

@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useNotifications } from '../../context/NotificationContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { formatRelativeTime, daysSince } from '../../lib/roleFormat.js'
-import { getCachedDashboard, setCachedDashboard } from '../../lib/dashboardCache.js'
+import { getCachedDashboard, setCachedDashboard, cacheStamp } from '../../lib/dashboardCache.js'
 import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
 import ShareButton from '../../components/ShareButton.jsx'
 import DashboardSkeleton from '../../components/DashboardSkeleton.jsx'
@@ -95,6 +95,7 @@ export default function EmployerDashboard() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       // Resolves to the owner's own company, or the company they're an
       // active team member of — either way, everyone on the team sees the
       // same dashboard.
@@ -104,56 +105,43 @@ export default function EmployerDashboard() {
         return
       }
 
-      const [empResult, myIdList, viewResult] = await Promise.all([
-        supabase
-          .from('employer_profiles')
-          .select(
-            'id, user_id, company_name, company_slug, logo_url, intro_video_url, about, culture_description, company_highlight, year_established, typical_roles, linkedin_url, website_url',
-          )
-          .eq('id', employerId)
-          .maybeSingle(),
-        getEmployerMessageUserIds(employerId),
-        // This user's own cursor (migration 0076) — kept per-user rather
-        // than shared on employer_profiles, so one teammate visiting their
-        // dashboard doesn't advance the "since last visit" marker for
-        // everyone else on the team.
-        supabase
-          .from('employer_dashboard_views')
-          .select('last_viewed_applications_at')
-          .eq('employer_id', employerId)
-          .eq('user_id', user.id)
-          .maybeSingle(),
-      ])
-
-      const emp = empResult.data
-      if (!emp) {
-        setLoading(false)
-        return
-      }
-
+      // Requests start as soon as what they need is known, rather than in
+      // fixed steps. (.then() is what sends a query.)
+      //
+      // The first is this user's own cursor (migration 0076) — kept per-user
+      // rather than shared on employer_profiles, so one teammate visiting
+      // their dashboard doesn't advance the "since last visit" marker for
+      // everyone else on the team.
+      const viewRequest = supabase
+        .from('employer_dashboard_views')
+        .select('last_viewed_applications_at')
+        .eq('employer_id', employerId)
+        .eq('user_id', user.id)
+        .maybeSingle()
+        .then((result) => result)
+      const empRequest = supabase
+        .from('employer_profiles')
+        .select(
+          'id, user_id, company_name, company_slug, logo_url, intro_video_url, about, culture_description, company_highlight, year_established, typical_roles, linkedin_url, website_url',
+        )
+        .eq('id', employerId)
+        .maybeSingle()
+        .then((result) => result)
+      const myIdsRequest = getEmployerMessageUserIds(employerId)
       // The message inbox is shared across the whole team — a candidate's
       // conversation with "the company" isn't tied to whichever teammate
       // happens to be logged in.
-      const myIds = new Set(myIdList)
-      const orFilter = myIdList.map((id) => `sender_id.eq.${id},recipient_id.eq.${id}`).join(',')
-      const allMessagesResult = orFilter
-        ? await supabase
-            .from('messages')
-            .select('id, sender_id, recipient_id, body, sent_at, read_at')
-            .or(orFilter)
-            .order('sent_at', { ascending: false })
-        : { data: [] }
+      const messagesRequest = myIdsRequest.then((ids) =>
+        ids.length > 0
+          ? supabase
+              .from('messages')
+              .select('id, sender_id, recipient_id, body, sent_at, read_at')
+              .or(ids.map((id) => `sender_id.eq.${id},recipient_id.eq.${id}`).join(','))
+              .order('sent_at', { ascending: false })
+          : { data: [] },
+      )
 
-      const allMessages = allMessagesResult.data || []
-
-      const messagesByOther = groupByOtherParty(allMessages, myIds)
-      let unanswered = false
-      messagesByOther.forEach((msgs) => {
-        const latest = msgs[0]
-        if (!myIds.has(latest.sender_id) && Date.now() - new Date(latest.sent_at).getTime() > THREE_DAYS_MS) {
-          unanswered = true
-        }
-      })
+      const viewResult = await viewRequest
 
       // "Since last visit," capped to the last 7 days regardless of how
       // long it's actually been. Frozen after the first load — see
@@ -180,6 +168,81 @@ export default function EmployerDashboard() {
       const sinceMs = sinceMsRef.current
       const sinceIso = new Date(sinceMs).toISOString()
 
+      // None of these depend on the messages or on each other. Applications are
+      // filtered by employer via the embedded roles join rather than a
+      // separate "get my role ids first" query.
+      const activityRequest = Promise.all([
+        supabase
+          .from('roles')
+          .select('id, title, is_active, status, status_changed_at, status_changed_by, status_changed_by_email, created_at, view_count')
+          .eq('employer_id', employerId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('applications')
+          .select('id, status, role_id, applied_at, viewed_at, candidate_profiles(id, username, full_name, avatar_url, job_title, is_live), roles!inner(employer_id)')
+          .eq('roles.employer_id', employerId),
+        // Excludes rejected entries — Shortlist Review moves a candidate to
+        // status 'rejected' rather than deleting the row (so the history
+        // survives), and this count should reflect active shortlists only,
+        // matching what the Shortlist page itself now shows.
+        supabase.from('shortlists').select('id', { count: 'exact', head: true }).eq('employer_id', employerId).neq('status', 'rejected'),
+        supabase.from('company_views').select('viewed_at, viewer_id').eq('employer_id', employerId).gt('viewed_at', sinceIso),
+        // Someone else's shortlist/note/status actions were previously
+        // invisible to the rest of the team's "what's new" feed — visible
+        // in the per-applicant activity timeline, but never surfaced here,
+        // despite this being exactly the kind of event a shared team
+        // account should want to see. actor_user_id excludes the current
+        // viewer's own actions (they already know what they just did).
+        supabase
+          .from('candidate_activity_log')
+          .select('id, candidate_id, event_type, detail, created_at, actor_user_id, candidate_profiles(username, full_name)')
+          .eq('employer_id', employerId)
+          .in('event_type', ['shortlisted', 'note_added', 'status_changed'])
+          .gt('created_at', sinceIso)
+          .order('created_at', { ascending: false }),
+        // Needed to turn an activity row's actor_user_id into an actual
+        // "by <email>" — or, when the actor is the owner (or unresolvable,
+        // e.g. a removed teammate), no attribution at all. See
+        // resolveActorLabel below.
+        supabase.from('employer_team_members').select('user_id, invited_email').eq('employer_id', employerId).eq('status', 'active'),
+        supabase
+          .from('video_questions')
+          .select('id, role_id, answered_at, candidate_profiles(full_name), roles(title)')
+          .eq('employer_id', employerId)
+          .eq('status', 'answered')
+          .gt('answered_at', sinceIso),
+        // expired_at (set by the expiry cron alongside status) rather than
+        // asked_at — asked_at is always ~3 days stale by the time a
+        // question expires, so filtering on it would either miss every
+        // expiry or require a much wider sinceIso just for this one source.
+        supabase
+          .from('video_questions')
+          .select('id, role_id, expired_at, candidate_profiles(full_name), roles(title)')
+          .eq('employer_id', employerId)
+          .eq('status', 'expired')
+          .gt('expired_at', sinceIso),
+      ])
+
+      const [empResult, myIdList, allMessagesResult] = await Promise.all([empRequest, myIdsRequest, messagesRequest])
+
+      const emp = empResult.data
+      if (!emp) {
+        setLoading(false)
+        return
+      }
+
+      const myIds = new Set(myIdList)
+      const allMessages = allMessagesResult.data || []
+
+      const messagesByOther = groupByOtherParty(allMessages, myIds)
+      let unanswered = false
+      messagesByOther.forEach((msgs) => {
+        const latest = msgs[0]
+        if (!myIds.has(latest.sender_id) && Date.now() - new Date(latest.sent_at).getTime() > THREE_DAYS_MS) {
+          unanswered = true
+        }
+      })
+
       const unreadSince = allMessages.filter(
         (m) => myIds.has(m.recipient_id) && !m.read_at && new Date(m.sent_at).getTime() > sinceMs,
       )
@@ -192,74 +255,23 @@ export default function EmployerDashboard() {
       })
       const senderIds = Array.from(unreadBySender.keys())
 
-      // Everything below only needs emp.id (or the sender ids just derived
-      // above) — none of it depends on any of the others' results, so it
-      // all goes out in one batch instead of one round trip at a time.
-      // Applications are filtered by employer via the embedded roles join
-      // rather than a separate "get my role ids first" query.
       const [
-        rolesResult,
-        applicationsResult,
-        shortlistResult,
-        companyViewsResult,
+        [
+          rolesResult,
+          applicationsResult,
+          shortlistResult,
+          companyViewsResult,
+          activityResult,
+          teamMembersResult,
+          answeredQuestionsResult,
+          expiredQuestionsResult,
+        ],
         senderProfilesResult,
-        activityResult,
-        teamMembersResult,
-        answeredQuestionsResult,
-        expiredQuestionsResult,
       ] = await Promise.all([
-        supabase
-          .from('roles')
-          .select('id, title, is_active, status, status_changed_at, status_changed_by, status_changed_by_email, created_at, view_count')
-          .eq('employer_id', emp.id)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('applications')
-          .select('id, status, role_id, applied_at, viewed_at, candidate_profiles(id, username, full_name, avatar_url, job_title, is_live), roles!inner(employer_id)')
-          .eq('roles.employer_id', emp.id),
-        // Excludes rejected entries — Shortlist Review moves a candidate to
-        // status 'rejected' rather than deleting the row (so the history
-        // survives), and this count should reflect active shortlists only,
-        // matching what the Shortlist page itself now shows.
-        supabase.from('shortlists').select('id', { count: 'exact', head: true }).eq('employer_id', emp.id).neq('status', 'rejected'),
-        supabase.from('company_views').select('viewed_at, viewer_id').eq('employer_id', emp.id).gt('viewed_at', sinceIso),
+        activityRequest,
         senderIds.length > 0
           ? supabase.from('candidate_profiles').select('user_id, full_name').in('user_id', senderIds)
-          : Promise.resolve({ data: [] }),
-        // Someone else's shortlist/note/status actions were previously
-        // invisible to the rest of the team's "what's new" feed — visible
-        // in the per-applicant activity timeline, but never surfaced here,
-        // despite this being exactly the kind of event a shared team
-        // account should want to see. actor_user_id excludes the current
-        // viewer's own actions (they already know what they just did).
-        supabase
-          .from('candidate_activity_log')
-          .select('id, candidate_id, event_type, detail, created_at, actor_user_id, candidate_profiles(username, full_name)')
-          .eq('employer_id', emp.id)
-          .in('event_type', ['shortlisted', 'note_added', 'status_changed'])
-          .gt('created_at', sinceIso)
-          .order('created_at', { ascending: false }),
-        // Needed to turn an activity row's actor_user_id into an actual
-        // "by <email>" — or, when the actor is the owner (or unresolvable,
-        // e.g. a removed teammate), no attribution at all. See
-        // resolveActorLabel below.
-        supabase.from('employer_team_members').select('user_id, invited_email').eq('employer_id', emp.id).eq('status', 'active'),
-        supabase
-          .from('video_questions')
-          .select('id, role_id, answered_at, candidate_profiles(full_name), roles(title)')
-          .eq('employer_id', emp.id)
-          .eq('status', 'answered')
-          .gt('answered_at', sinceIso),
-        // expired_at (set by the expiry cron alongside status) rather than
-        // asked_at — asked_at is always ~3 days stale by the time a
-        // question expires, so filtering on it would either miss every
-        // expiry or require a much wider sinceIso just for this one source.
-        supabase
-          .from('video_questions')
-          .select('id, role_id, expired_at, candidate_profiles(full_name), roles(title)')
-          .eq('employer_id', emp.id)
-          .eq('status', 'expired')
-          .gt('expired_at', sinceIso),
+          : { data: [] },
       ])
 
       const myRoles = rolesResult.data || []
@@ -421,7 +433,7 @@ export default function EmployerDashboard() {
           shortlistCount: shortlistTotal,
           hasUnansweredMessage: unanswered,
           feedItems: items,
-        })
+        }, stamp)
       }
     }
 

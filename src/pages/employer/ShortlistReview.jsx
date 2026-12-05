@@ -19,6 +19,7 @@ import AskQuestionModal from '../../components/AskQuestionModal.jsx'
 import { ensureBuiltinStages, statusForStage } from '../../lib/pipelineStages.js'
 import { getAskQuestionAvailability, daysLeftToAnswer, isPastDeadline } from '../../lib/videoQuestions.js'
 import PageLoading from '../../components/PageLoading.jsx'
+import { KEEP_ROLE_LIST, discardCachedPages } from '../../lib/dashboardCache.js'
 
 const STATUSES = ['reviewing', 'shortlisted', 'rejected']
 const STATUS_LABELS = { reviewing: 'Reviewing', shortlisted: 'Shortlisted', rejected: 'Rejected' }
@@ -195,6 +196,7 @@ export default function ShortlistReview() {
       .select()
       .single()
     if (!updateError) {
+      discardCachedPages({ keep: KEEP_ROLE_LIST })
       setEntries((prev) =>
         prev.map((e, i) => (i === index ? { ...e, status: data.status, custom_stage_id: customStageId } : e)),
       )
@@ -207,6 +209,7 @@ export default function ShortlistReview() {
           .update({ status, custom_stage_id: customStageId })
           .eq('role_id', entry.role_id)
           .eq('candidate_id', entry.candidate_id)
+        discardCachedPages({ keep: KEEP_ROLE_LIST })
       }
     }
     setUpdating(false)

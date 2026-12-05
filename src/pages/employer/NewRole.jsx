@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId } from '../../lib/employerAccess.js'
 import { notify } from '../../lib/notify.js'
-import { getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
+import { getCachedPage, setCachedPage, discardCachedPages } from '../../lib/dashboardCache.js'
 import SkillsTagInput from '../../components/SkillsTagInput.jsx'
 import FormPageSkeleton from '../../components/FormPageSkeleton.jsx'
 
@@ -89,6 +89,7 @@ export default function NewRole() {
         .select()
         .single()
       if (insertError) throw insertError
+      discardCachedPages({ keep: ['team', 'new-role'] })
       notify('role-live-notification', { roleId: newRole.id })
       // Not resetting saving here — navigating away, so this component is
       // about to unmount.

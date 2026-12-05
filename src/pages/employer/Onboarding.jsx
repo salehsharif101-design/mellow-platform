@@ -13,6 +13,7 @@ import { parseYearEstablished } from '../../lib/yearEstablished.js'
 import OnboardingWelcome from './OnboardingWelcome.jsx'
 import OnboardingCelebration from './OnboardingCelebration.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
+import { discardCachedPages } from '../../lib/dashboardCache.js'
 
 const COMPANY_SIZES = ['1-10', '11-50', '51-200', '201-500', '500+']
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
@@ -276,6 +277,7 @@ export default function EmployerOnboarding() {
         .from('employer_profiles')
         .upsert(upsertPayload, { onConflict: 'user_id' })
       if (saveError) throw saveError
+      discardCachedPages()
 
       if (wasIncomplete) {
         // freshUser, not the possibly-stale user from AuthContext — same

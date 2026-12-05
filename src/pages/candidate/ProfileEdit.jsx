@@ -15,6 +15,7 @@ import Step4Links from './onboarding/steps/Step4Links.jsx'
 import Step5Video from './onboarding/steps/Step5Video.jsx'
 import EditProfileForm from './EditProfileForm.jsx'
 import HashScroll from '../../components/HashScroll.jsx'
+import { discardCachedPages } from '../../lib/dashboardCache.js'
 
 const LAST_STEP = 5
 
@@ -167,6 +168,7 @@ export default function ProfileEdit({ forceWizard = false }) {
         .select()
         .single()
       if (error) throw error
+      discardCachedPages()
       setProfile(data)
       // No email fired here on going live — Dashboard.jsx's candidate-welcome
       // notify() already covers it moments later, once the dashboard itself

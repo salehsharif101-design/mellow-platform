@@ -9,6 +9,7 @@ import EmptyState from '../../components/EmptyState.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
 import SkillTags from '../../components/SkillTags.jsx'
 import FilterPopover from '../../components/FilterPopover.jsx'
+import { cacheStamp, getCachedPage, setCachedPage } from '../../lib/dashboardCache.js'
 
 // Same single-choice row as the Match dropdown on the talent feed.
 function RadioOption({ label, checked, onChange }) {
@@ -22,8 +23,12 @@ function RadioOption({ label, checked, onChange }) {
 
 export default function RejectedTalent() {
   const { user } = useAuth()
-  const [entries, setEntries] = useState([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = user ? `rejected:${user.id}` : null
+  const cached = cacheKey ? getCachedPage(cacheKey) : null
+  const [entries, setEntries] = useState(cached?.entries ?? [])
+  // Only a first visit shows the loading state. A return visit shows what was
+  // saved while load() refreshes it.
+  const [loading, setLoading] = useState(!cached)
   const [error, setError] = useState('')
   const [selectedRoleId, setSelectedRoleId] = useState(null)
 
@@ -31,6 +36,7 @@ export default function RejectedTalent() {
     if (!user) return
 
     async function load() {
+      const stamp = cacheStamp()
       const { employerId } = await resolveEmployerId(user.id)
       if (!employerId) {
         setLoading(false)
@@ -47,12 +53,16 @@ export default function RejectedTalent() {
         .order('status_changed_at', { ascending: false })
 
       if (appsError) setError(appsError.message)
-      else setEntries(data || [])
+      else {
+        setEntries(data || [])
+        setCachedPage(cacheKey, { entries: data || [] }, stamp)
+      }
 
       setLoading(false)
     }
 
     load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   if (loading) return <PageLoading />
