@@ -8,6 +8,7 @@ import ConfirmModal from '../../components/ConfirmModal.jsx'
 import SkillsTagInput from '../../components/SkillsTagInput.jsx'
 import { deleteAccount } from '../../lib/deleteAccount.js'
 import { isValidMeetingLink, MEETING_LINK_ERROR } from '../../lib/meetingLink.js'
+import { shrinkImage } from '../../lib/shrinkImage.js'
 
 const PROFICIENCIES = ['basic', 'conversational', 'fluent', 'native']
 const EDUCATION_LEVELS = ['High School', 'Diploma', "Bachelor's", "Master's", 'PhD', 'Self-taught', 'Other']
@@ -360,9 +361,10 @@ function AvatarSection({ profile, userId, onUpdated }) {
       // the same object instead of orphaning the previous one under a
       // different extension-suffixed key.
       const path = `${userId}/avatar`
+      const photo = await shrinkImage(file)
       const { error: uploadError } = await supabase.storage
         .from('avatars')
-        .upload(path, file, { upsert: true, contentType: file.type })
+        .upload(path, photo, { upsert: true, contentType: photo.type })
       if (uploadError) throw uploadError
       const { data } = supabase.storage.from('avatars').getPublicUrl(path)
       const { data: row, error: saveError } = await supabase
