@@ -10,6 +10,7 @@
 import { sendEmail } from '../_lib/resend.js'
 import { renderEmailHtml, SITE_URL } from '../_lib/email-template.js'
 import { getServiceClient, unwrap, getCandidateContact } from '../_lib/db.js'
+import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const NUDGE_AFTER_MS = 10 * DAY_MS
@@ -20,6 +21,14 @@ export default async function handler(req, res) {
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     res.statusCode = 401
     res.end(JSON.stringify({ error: 'Unauthorized' }))
+    return
+  }
+
+  // TEMPORARY NUDGE/REMINDER PAUSE (api/_lib/cronEmailPause.js) — lapses by
+  // itself at 2026-12-06 23:00 UTC. To re-enable early, delete this block.
+  if (isCronEmailPaused()) {
+    res.statusCode = 200
+    res.end(JSON.stringify({ success: true, paused: true }))
     return
   }
 

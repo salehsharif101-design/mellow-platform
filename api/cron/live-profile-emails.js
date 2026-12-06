@@ -22,6 +22,7 @@
 // re-engagement send, so nobody can get both of those.
 import { sendEmail } from '../_lib/resend.js'
 import { getServiceClient, unwrap } from '../_lib/db.js'
+import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 import { sendLiveWelcomeEmail } from '../_lib/welcomeEmail.js'
 import {
   LIVE_EMAILS_FROM,
@@ -143,6 +144,16 @@ export default async function handler(req, res) {
     welcome = await runLiveWelcome(supabase)
   } catch (err) {
     console.error('live-profile-emails (welcome) pass failed:', err.message)
+  }
+
+  // TEMPORARY NUDGE/REMINDER PAUSE (api/_lib/cronEmailPause.js) — lapses by
+  // itself at 2026-12-06 23:00 UTC. Pauses only the 24h and 48h follow-up
+  // emails below; the live welcome backstop above keeps running. To re-enable
+  // early, delete this block.
+  if (isCronEmailPaused()) {
+    res.statusCode = 200
+    res.end(JSON.stringify({ success: true, paused: true, welcome }))
+    return
   }
 
   try {

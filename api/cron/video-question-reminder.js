@@ -26,6 +26,7 @@
 import { sendEmail } from '../_lib/resend.js'
 import { renderEmailHtml, SITE_URL } from '../_lib/email-template.js'
 import { getServiceClient, unwrap, getCandidateContact } from '../_lib/db.js'
+import { isCronEmailPaused } from '../_lib/cronEmailPause.js'
 import { escapeHtml } from '../_lib/html.js'
 import { ANSWER_WINDOW_DAYS } from '../../src/lib/videoQuestions.js'
 
@@ -71,15 +72,21 @@ export default async function handler(req, res) {
     // the 48h mark (so there's a real "1 day left" to report) but not yet
     // past 72h (so it isn't about to be swept up by phase 2 below in this
     // same run).
-    const dueForReminder = unwrap(
-      await supabase
-        .from('video_questions')
-        .select('id, candidate_id, asked_at, answer_token, roles(title), employer_profiles(company_name)')
-        .eq('status', 'pending')
-        .eq('reminder_sent', false)
-        .gte('asked_at', expireCutoffIso)
-        .lt('asked_at', reminderCutoffIso),
-    )
+    // TEMPORARY NUDGE/REMINDER PAUSE (api/_lib/cronEmailPause.js) — lapses by
+    // itself at 2026-12-06 23:00 UTC. Skips only these "1 day left" reminders;
+    // expiring old questions (phase 2) still runs. To re-enable early, remove
+    // the isCronEmailPaused() check.
+    const dueForReminder = isCronEmailPaused()
+      ? []
+      : unwrap(
+          await supabase
+            .from('video_questions')
+            .select('id, candidate_id, asked_at, answer_token, roles(title), employer_profiles(company_name)')
+            .eq('status', 'pending')
+            .eq('reminder_sent', false)
+            .gte('asked_at', expireCutoffIso)
+            .lt('asked_at', reminderCutoffIso),
+        )
 
     for (const question of dueForReminder) {
       // Claims the reminder atomically before sending — conditioned on
