@@ -10,8 +10,9 @@ import HashScroll from '../../components/HashScroll.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
 import { parseYearEstablished } from '../../lib/yearEstablished.js'
 import { discardCachedPages } from '../../lib/dashboardCache.js'
-import { parseVideoLink } from '../../lib/videoLink.js'
+import { parseVideoLink, INVALID_VIDEO_LINK } from '../../lib/videoLink.js'
 import VideoPlayCard from '../../components/VideoPlayCard.jsx'
+import VideoSourceTabs from '../../components/VideoSourceTabs.jsx'
 
 const COMPANY_SIZES = ['1-10', '11-50', '51-200', '201-500', '500+']
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
@@ -151,7 +152,7 @@ function EditProfileFormBody({ profile, onUpdated }) {
   }
 
   function validate() {
-    if (videoLinkInvalid) return { field: 'videoLink', message: 'Please paste a valid YouTube or Vimeo link.' }
+    if (videoLinkInvalid) return { field: 'videoLink', message: INVALID_VIDEO_LINK }
     if (!companyName.trim()) return { field: 'companyName', message: 'Company name is required.' }
     if (!industry.trim()) return { field: 'industry', message: 'Industry is required.' }
     const yearCheck = parseYearEstablished(yearEstablished)
@@ -848,23 +849,7 @@ function IntroVideoSection({ introVideoUrl, introVideoSize, savedVideoUrl, setIn
         prominently on your public role pages.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 320 }}>
-        <div className="view-toggle" style={{ alignSelf: 'flex-start' }}>
-          {[
-            ['upload', 'Upload video'],
-            ['link', 'Add video link'],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={`view-toggle-btn${mode === value ? ' active' : ''}`}
-              onClick={() => switchMode(value)}
-              disabled={uploading}
-              aria-pressed={mode === value}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <VideoSourceTabs mode={mode} onChange={switchMode} disabled={uploading} />
 
         {previewUrl && parseVideoLink(previewUrl) && <VideoPlayCard url={previewUrl} format="horizontal" />}
 
@@ -897,7 +882,7 @@ function IntroVideoSection({ introVideoUrl, introVideoSize, savedVideoUrl, setIn
               aria-invalid={linkIsInvalid}
             />
             {linkIsInvalid && (
-              <p className="form-error" style={{ fontSize: 13 }}>Please paste a valid YouTube or Vimeo link.</p>
+              <p className="form-error" style={{ fontSize: 13 }}>{INVALID_VIDEO_LINK}</p>
             )}
             {uploaded && (
               <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Saving a link replaces your uploaded video.</p>

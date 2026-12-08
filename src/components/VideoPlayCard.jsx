@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { pauseOtherVideos, isTouchDevice } from '../lib/videoPlayback.js'
 import { parseVideoLink } from '../lib/videoLink.js'
 
-// A YouTube or Vimeo link (company videos can be one) is embedded; anything
-// else is an uploaded video file.
+// A YouTube or Vimeo link (company and work videos can be one) is embedded;
+// anything else is an uploaded video file.
 export default function VideoPlayCard(props) {
   const link = parseVideoLink(props.url)
   return link ? <EmbeddedVideoCard link={link} {...props} /> : <UploadedVideoCard {...props} />
@@ -29,7 +29,7 @@ function EmbeddedVideoCard({ link, style, format = 'vertical' }) {
     >
       <iframe
         src={link.embedUrl}
-        title="Company video"
+        title="Linked video"
         loading="lazy"
         allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
         allowFullScreen

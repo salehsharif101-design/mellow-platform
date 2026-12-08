@@ -1,9 +1,12 @@
-// Recognises YouTube and Vimeo links, so a company can use one in place of an
-// uploaded video (both live in employer_profiles.intro_video_url). Returns null
-// for anything else, including our own storage URLs.
+// Recognises YouTube and Vimeo links, which can be used in place of an uploaded
+// video: the company video (employer_profiles.intro_video_url) and candidates'
+// work videos (candidate_videos.video_url). Returns null for anything else,
+// including our own storage URLs.
 //
 // `url` is the link to store; `embedUrl` is built only from the video's id, so
 // nothing else from the pasted text ever reaches the iframe.
+export const INVALID_VIDEO_LINK = 'Please paste a valid YouTube or Vimeo link.'
+
 const YOUTUBE_HOSTS = ['youtube.com', 'm.youtube.com', 'youtube-nocookie.com']
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/
 

@@ -2,6 +2,9 @@ import { useState } from 'react'
 import Modal from './Modal.jsx'
 import { supabase } from '../lib/supabase.js'
 import { discardCachedPages } from '../lib/dashboardCache.js'
+import { parseVideoLink, INVALID_VIDEO_LINK } from '../lib/videoLink.js'
+import VideoPlayCard from './VideoPlayCard.jsx'
+import VideoSourceTabs from './VideoSourceTabs.jsx'
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024
 const ACCEPTED_TYPES = ['video/mp4', 'video/quicktime', 'video/webm']
@@ -14,6 +17,8 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
   const [customLabel, setCustomLabel] = useState('')
   const [description, setDescription] = useState('')
   const [file, setFile] = useState(null)
+  const [mode, setMode] = useState('upload')
+  const [linkText, setLinkText] = useState('')
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [uploaded, setUploaded] = useState(false)
@@ -35,10 +40,18 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
 
   const isCustom = label === 'Custom'
   const trimmedCustomLabel = customLabel.trim()
+  const useLink = mode === 'link'
+  const link = parseVideoLink(linkText)
+  const hasVideo = useLink ? Boolean(link) : Boolean(file)
+
+  function switchMode(next) {
+    setMode(next)
+    setError('')
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!file) return
+    if (!hasVideo) return
     if (isCustom && !trimmedCustomLabel) {
       setError('Enter a label for this video.')
       return
@@ -51,18 +64,23 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
       // v.label verbatim — the profile-edit list, the public profile, the
       // employer-facing views — shows it correctly with no changes needed.
       const savedLabel = isCustom ? trimmedCustomLabel : label
-      const ext = file.name.split('.').pop() || 'mp4'
-      const path = `${userId}/work-${Date.now()}.${ext}`
-      const { error: uploadError } = await supabase.storage
-        .from('candidate-videos')
-        .upload(path, file, { contentType: file.type })
-      if (uploadError) throw uploadError
+      // A link is saved as it is; a file is uploaded first.
+      let videoUrl = link?.url
+      if (!useLink) {
+        const ext = file.name.split('.').pop() || 'mp4'
+        const path = `${userId}/work-${Date.now()}.${ext}`
+        const { error: uploadError } = await supabase.storage
+          .from('candidate-videos')
+          .upload(path, file, { contentType: file.type })
+        if (uploadError) throw uploadError
 
-      const { data: publicData } = supabase.storage.from('candidate-videos').getPublicUrl(path)
+        const { data: publicData } = supabase.storage.from('candidate-videos').getPublicUrl(path)
+        videoUrl = publicData.publicUrl
+      }
 
       const { data: row, error: insertError } = await supabase
         .from('candidate_videos')
-        .insert({ candidate_id: candidateId, label: savedLabel, description: description.trim() || null, video_url: publicData.publicUrl })
+        .insert({ candidate_id: candidateId, label: savedLabel, description: description.trim() || null, video_url: videoUrl })
         .select()
         .single()
       if (insertError) throw insertError
@@ -81,7 +99,7 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
     return (
       <Modal title="Add a work video" onClose={onClose}>
         <div style={{ textAlign: 'center', padding: '12px 0' }}>
-          <p style={{ fontSize: 16, fontWeight: 600, color: 'var(--color-primary)' }}>Video uploaded successfully</p>
+          <p style={{ fontSize: 16, fontWeight: 600, color: 'var(--color-primary)' }}>{useLink ? 'Video added successfully' : 'Video uploaded successfully'}</p>
           <button type="button" className="btn btn-primary" onClick={onClose} style={{ marginTop: 20 }}>
             Close
           </button>
@@ -128,7 +146,32 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
             {description.length}/{MAX_DESCRIPTION_LENGTH}
           </p>
         </div>
-        <div className="field">
+        <VideoSourceTabs mode={mode} onChange={switchMode} disabled={uploading} />
+        {useLink && (
+          <div className="field">
+            <label htmlFor="work-video-link">YouTube or Vimeo link</label>
+            <input
+              id="work-video-link"
+              className="input"
+              type="text"
+              inputMode="url"
+              value={linkText}
+              onChange={(e) => setLinkText(e.target.value)}
+              placeholder="Paste a YouTube or Vimeo link"
+              aria-invalid={Boolean(linkText.trim()) && !link}
+            />
+            {linkText.trim() && !link && (
+              <p className="form-error" style={{ fontSize: 13, marginTop: 6 }}>{INVALID_VIDEO_LINK}</p>
+            )}
+            {link && (
+              <div style={{ marginTop: 10 }}>
+                <VideoPlayCard url={link.url} format="horizontal" />
+              </div>
+            )}
+          </div>
+        )}
+        {/* Hidden rather than removed, so a chosen file survives switching tabs. */}
+        <div className="field" style={useLink ? { display: 'none' } : undefined}>
           <label htmlFor="work-video-file">Video file (mp4, mov, or webm — up to 100MB)</label>
           <p style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: -4, marginBottom: 8 }}>
             You can record in any orientation.
@@ -143,8 +186,8 @@ export default function AddWorkVideoModal({ candidateId, userId, onClose, onAdde
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={uploading}>
             Cancel
           </button>
-          <button className="btn btn-primary" type="submit" disabled={!file || uploading || (isCustom && !trimmedCustomLabel)}>
-            {uploading ? 'Uploading…' : 'Upload video'}
+          <button className="btn btn-primary" type="submit" disabled={!hasVideo || uploading || (isCustom && !trimmedCustomLabel)}>
+            {useLink ? (uploading ? 'Adding…' : 'Add video') : uploading ? 'Uploading…' : 'Upload video'}
           </button>
         </div>
       </form>
