@@ -385,6 +385,14 @@ async function sendShortlistNotification(supabase, shortlistId) {
   })
 }
 
+// Roles whose rejection email names a different job and company from the
+// listing, keyed by roles.slug (set once when the role is posted, so editing
+// the title doesn't change it). The mellow-cto listing is really a Software
+// Engineer role at Farmsent.
+const REJECTION_EMAIL_OVERRIDES = {
+  'mellow-cto': { roleTitle: 'Software Engineer', companyName: 'Farmsent' },
+}
+
 async function sendRejectionNotification(supabase, applicationId) {
   const application = unwrap(
     await supabase.from('applications').select('candidate_id, role_id').eq('id', applicationId).single(),
@@ -392,12 +400,14 @@ async function sendRejectionNotification(supabase, applicationId) {
   const role = unwrap(
     await supabase
       .from('roles')
-      .select('title, employer_profiles(company_name)')
+      .select('title, slug, employer_profiles(company_name)')
       .eq('id', application.role_id)
       .single(),
   )
   const { email, fullName } = await getCandidateContact(supabase, application.candidate_id)
-  const companyName = role.employer_profiles?.company_name || 'the company'
+  const override = REJECTION_EMAIL_OVERRIDES[role.slug]
+  const roleTitle = override?.roleTitle || role.title
+  const companyName = override?.companyName || role.employer_profiles?.company_name || 'the company'
 
   return sendEmail({
     type: 'rejection-notification',
@@ -405,7 +415,7 @@ async function sendRejectionNotification(supabase, applicationId) {
     subject: `Update on your application to ${companyName}`,
     html: renderEmailHtml({
       heading: 'Thank you for applying',
-      bodyText: `Hey ${escapeHtml(firstNameOf(fullName))},<br /><br />We really appreciate you taking the time to apply for ${escapeHtml(role.title)} at ${escapeHtml(companyName)} and for putting yourself out there. After careful consideration we have decided not to move forward with your application. We wish you all the best and hope the right opportunity finds you soon.`,
+      bodyText: `Hey ${escapeHtml(firstNameOf(fullName))},<br /><br />We really appreciate you taking the time to apply for ${escapeHtml(roleTitle)} at ${escapeHtml(companyName)} and for putting yourself out there. After careful consideration we have decided not to move forward with your application. We wish you all the best and hope the right opportunity finds you soon.`,
       illustration: 'plant.PNG',
     }),
   })
