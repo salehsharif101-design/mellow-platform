@@ -33,7 +33,7 @@ async function getContentPages(supabase) {
   const [{ data: roles }, { data: companies }, { data: candidates }] = await Promise.all([
     supabase.from('roles').select('slug, employer_profiles!inner(is_visible)').eq('is_active', true).eq('employer_profiles.is_visible', true),
     supabase.from('employer_profiles').select('company_slug').eq('is_visible', true).not('company_slug', 'is', null),
-    supabase.from('candidate_profiles').select('username').eq('is_live', true).not('username', 'is', null),
+    supabase.from('candidate_profiles').select('username').eq('is_live', true).eq('is_open_to_opportunities', true).not('username', 'is', null),
   ])
 
   return [

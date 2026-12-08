@@ -3,7 +3,9 @@
 // _lib/ogTemplate.js for why. Public, unauthenticated, read-only. Mirrors
 // PublicProfile.jsx's own lookup exactly (username first, falling back to
 // the old uuid-based URL), including that it does not gate on is_live —
-// PublicProfile.jsx itself doesn't either.
+// PublicProfile.jsx itself doesn't either. A crawler is a logged-out visitor,
+// so a hidden candidate gets "Profile not found" (this uses the service role,
+// which skips the database rule that hides them, migration 0101).
 
 import { createClient } from '@supabase/supabase-js'
 import { renderOgHtml, truncate } from './_lib/ogTemplate.js'
@@ -29,6 +31,7 @@ export default async function handler(req, res) {
       .from('candidate_profiles')
       .select('full_name, headline, bio, avatar_url')
       .eq('username', username)
+      .eq('is_open_to_opportunities', true)
       .maybeSingle()
 
     if (!candidate && UUID_RE.test(username)) {
@@ -36,6 +39,7 @@ export default async function handler(req, res) {
         .from('candidate_profiles')
         .select('full_name, headline, bio, avatar_url')
         .eq('id', username)
+        .eq('is_open_to_opportunities', true)
         .maybeSingle())
     }
 
