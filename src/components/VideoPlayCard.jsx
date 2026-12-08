@@ -1,7 +1,46 @@
 import { useEffect, useRef, useState } from 'react'
 import { pauseOtherVideos, isTouchDevice } from '../lib/videoPlayback.js'
+import { parseVideoLink } from '../lib/videoLink.js'
 
-export default function VideoPlayCard({
+// A YouTube or Vimeo link (company videos can be one) is embedded; anything
+// else is an uploaded video file.
+export default function VideoPlayCard(props) {
+  const link = parseVideoLink(props.url)
+  return link ? <EmbeddedVideoCard link={link} {...props} /> : <UploadedVideoCard {...props} />
+}
+
+// Same box as an uploaded video. The player's own size can't be read, so it is
+// 16:9 except for YouTube Shorts shown with format="auto".
+function EmbeddedVideoCard({ link, style, format = 'vertical' }) {
+  const isPortrait = format === 'auto' && link.portrait
+  return (
+    <div
+      style={{
+        position: 'relative',
+        borderRadius: 10,
+        overflow: 'hidden',
+        background: '#000',
+        aspectRatio: isPortrait ? '9 / 16' : '16 / 9',
+        width: '100%',
+        maxWidth: isPortrait ? 400 : 640,
+        margin: '0 auto',
+        ...style,
+      }}
+    >
+      <iframe
+        src={link.embedUrl}
+        title="Company video"
+        loading="lazy"
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        style={{ width: '100%', height: '100%', display: 'block', border: 0 }}
+      />
+    </div>
+  )
+}
+
+function UploadedVideoCard({
   url,
   style,
   format = 'vertical',

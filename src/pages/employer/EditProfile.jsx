@@ -10,6 +10,8 @@ import HashScroll from '../../components/HashScroll.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
 import { parseYearEstablished } from '../../lib/yearEstablished.js'
 import { discardCachedPages } from '../../lib/dashboardCache.js'
+import { parseVideoLink } from '../../lib/videoLink.js'
+import VideoPlayCard from '../../components/VideoPlayCard.jsx'
 
 const COMPANY_SIZES = ['1-10', '11-50', '51-200', '201-500', '500+']
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
@@ -129,6 +131,9 @@ function EditProfileFormBody({ profile, onUpdated }) {
       ? { width: profile.intro_video_width, height: profile.intro_video_height }
       : null,
   )
+  // Set while the "Add video link" box holds something that isn't a YouTube or
+  // Vimeo link, which blocks saving.
+  const [videoLinkInvalid, setVideoLinkInvalid] = useState(false)
 
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -136,6 +141,7 @@ function EditProfileFormBody({ profile, onUpdated }) {
   const [success, setSuccess] = useState(false)
 
   const fieldRefs = {
+    videoLink: useRef(null),
     companyName: useRef(null),
     industry: useRef(null),
     yearEstablished: useRef(null),
@@ -145,6 +151,7 @@ function EditProfileFormBody({ profile, onUpdated }) {
   }
 
   function validate() {
+    if (videoLinkInvalid) return { field: 'videoLink', message: 'Please paste a valid YouTube or Vimeo link.' }
     if (!companyName.trim()) return { field: 'companyName', message: 'Company name is required.' }
     if (!industry.trim()) return { field: 'industry', message: 'Industry is required.' }
     const yearCheck = parseYearEstablished(yearEstablished)
@@ -207,7 +214,10 @@ function EditProfileFormBody({ profile, onUpdated }) {
       setSaveError(error.message)
       return
     }
-    if (introVideoRemoved) {
+    // A link saved over an uploaded file replaces it, the same as removing it.
+    const uploadReplacedByLink =
+      Boolean(parseVideoLink(introVideoUrl)) && Boolean(profile.intro_video_url) && !parseVideoLink(profile.intro_video_url)
+    if (introVideoRemoved || uploadReplacedByLink) {
       // Best-effort — the path is extension-free (see IntroVideoSection's
       // own upload), so this reliably targets whatever was actually
       // uploaded.
@@ -225,7 +235,15 @@ function EditProfileFormBody({ profile, onUpdated }) {
 
       <LogoSection profile={profile} onUpdated={onUpdated} />
 
-      <IntroVideoSection introVideoUrl={introVideoUrl} setIntroVideoUrl={setIntroVideoUrl} setIntroVideoSize={setIntroVideoSize} />
+      <IntroVideoSection
+        introVideoUrl={introVideoUrl}
+        introVideoSize={introVideoSize}
+        savedVideoUrl={profile.intro_video_url}
+        setIntroVideoUrl={setIntroVideoUrl}
+        setIntroVideoSize={setIntroVideoSize}
+        setLinkInvalid={setVideoLinkInvalid}
+        linkInputRef={fieldRefs.videoLink}
+      />
 
       <CompanyInfoSection
         companyName={companyName}
@@ -674,12 +692,47 @@ function LinksSection({ linkedinUrl, setLinkedinUrl, websiteUrl, setWebsiteUrl, 
   )
 }
 
-function IntroVideoSection({ introVideoUrl, setIntroVideoUrl, setIntroVideoSize }) {
+function IntroVideoSection({ introVideoUrl, introVideoSize, savedVideoUrl, setIntroVideoUrl, setIntroVideoSize, setLinkInvalid, linkInputRef }) {
   const [localPreviewUrl, setLocalPreviewUrl] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
 
+  const savedLink = parseVideoLink(introVideoUrl)
+  const [mode, setMode] = useState(savedLink ? 'link' : 'upload')
+  const [linkText, setLinkText] = useState(savedLink ? introVideoUrl : '')
+  const linkIsInvalid = Boolean(linkText.trim()) && !parseVideoLink(linkText)
+  // The uploaded file (if any) a link is standing in front of, so clearing the
+  // link box before saving brings it back.
+  const [uploaded, setUploaded] = useState(introVideoUrl && !savedLink ? { url: introVideoUrl, size: introVideoSize } : null)
+
+  // Once a link (or nothing) has been saved, that file is gone.
+  useEffect(() => {
+    if (!savedVideoUrl || parseVideoLink(savedVideoUrl)) setUploaded(null)
+  }, [savedVideoUrl])
+
   const previewUrl = localPreviewUrl || introVideoUrl
+
+  function handleLinkChange(value) {
+    setLinkText(value)
+    const link = parseVideoLink(value)
+    setLinkInvalid(Boolean(value.trim()) && !link)
+    if (link) {
+      setIntroVideoUrl(link.url)
+      setIntroVideoSize(null)
+      setLocalPreviewUrl(null)
+      setError('')
+    } else if (parseVideoLink(introVideoUrl)) {
+      setIntroVideoUrl(uploaded?.url ?? null)
+      setIntroVideoSize(uploaded?.size ?? null)
+    }
+  }
+
+  function switchMode(next) {
+    setMode(next)
+    // An invalid link left in the hidden box mustn't block saving.
+    if (next === 'upload' && linkIsInvalid) setLinkText('')
+    setLinkInvalid(false)
+  }
 
   // localPreviewUrl is always a blob: URL (created below); kept in a ref so
   // both a replacement and an unmount can revoke whatever the latest one
@@ -765,9 +818,12 @@ function IntroVideoSection({ introVideoUrl, setIntroVideoUrl, setIntroVideoSize 
         .upload(path, file, { upsert: true, contentType: file.type })
       if (uploadError) throw uploadError
       const { data } = supabase.storage.from('company-videos').getPublicUrl(path)
-      setIntroVideoUrl(`${data.publicUrl}?t=${Date.now()}`)
+      const uploadedUrl = `${data.publicUrl}?t=${Date.now()}`
+      setIntroVideoUrl(uploadedUrl)
       setIntroVideoSize(size)
       setLocalPreviewUrl(null)
+      setUploaded({ url: uploadedUrl, size })
+      setLinkText('')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -779,6 +835,9 @@ function IntroVideoSection({ introVideoUrl, setIntroVideoUrl, setIntroVideoSize 
     setIntroVideoUrl(null)
     setIntroVideoSize(null)
     setLocalPreviewUrl(null)
+    setUploaded(null)
+    setLinkText('')
+    setLinkInvalid(false)
   }
 
   return (
@@ -789,7 +848,27 @@ function IntroVideoSection({ introVideoUrl, setIntroVideoUrl, setIntroVideoSize 
         prominently on your public role pages.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 320 }}>
-        {previewUrl && (
+        <div className="view-toggle" style={{ alignSelf: 'flex-start' }}>
+          {[
+            ['upload', 'Upload video'],
+            ['link', 'Add video link'],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`view-toggle-btn${mode === value ? ' active' : ''}`}
+              onClick={() => switchMode(value)}
+              disabled={uploading}
+              aria-pressed={mode === value}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {previewUrl && parseVideoLink(previewUrl) && <VideoPlayCard url={previewUrl} format="horizontal" />}
+
+        {previewUrl && !parseVideoLink(previewUrl) && (
           <video
             src={previewUrl}
             controls
@@ -804,7 +883,29 @@ function IntroVideoSection({ introVideoUrl, setIntroVideoUrl, setIntroVideoSize 
           />
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {mode === 'link' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <input
+              ref={linkInputRef}
+              className="input"
+              type="text"
+              inputMode="url"
+              value={linkText}
+              onChange={(e) => handleLinkChange(e.target.value)}
+              placeholder="Paste a YouTube or Vimeo link"
+              aria-label="YouTube or Vimeo link"
+              aria-invalid={linkIsInvalid}
+            />
+            {linkIsInvalid && (
+              <p className="form-error" style={{ fontSize: 13 }}>Please paste a valid YouTube or Vimeo link.</p>
+            )}
+            {uploaded && (
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Saving a link replaces your uploaded video.</p>
+            )}
+          </div>
+        )}
+
+        <div style={{ display: mode === 'upload' ? 'flex' : 'none', alignItems: 'center', gap: 8 }}>
           <label className="icon-btn" style={{ cursor: uploading ? 'default' : 'pointer' }} aria-label="Upload video" title="Upload video">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
