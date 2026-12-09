@@ -238,7 +238,14 @@ export default function EmployerDashboard() {
       let unanswered = false
       messagesByOther.forEach((msgs) => {
         const latest = msgs[0]
-        if (!myIds.has(latest.sender_id) && Date.now() - new Date(latest.sent_at).getTime() > THREE_DAYS_MS) {
+        // Unread, like the Messages page's dot: a thread whose last message
+        // was opened (e.g. a candidate's closing thank-you) isn't waiting on
+        // anyone, and would otherwise keep this banner up until a reply.
+        if (
+          !myIds.has(latest.sender_id) &&
+          !latest.read_at &&
+          Date.now() - new Date(latest.sent_at).getTime() > THREE_DAYS_MS
+        ) {
           unanswered = true
         }
       })
