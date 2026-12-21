@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { SKILL_CATEGORIES } from '../lib/skillCategories.js'
+import { addSkillsFromText } from '../lib/skillInput.js'
 
 const MAX_SKILLS = 10
 const MAX_SUGGESTIONS = 8
@@ -51,6 +52,9 @@ export default function SkillsTagInput({
   inputRef,
   inputStyle,
   helperText,
+  // When true, text typed with commas becomes separate skills. Off by default
+  // so the employer role forms keep behaving exactly as before.
+  splitCommas = false,
 }) {
   const [query, setQuery] = useState('')
   const [knownSkills, setKnownSkills] = useState([])
@@ -86,6 +90,13 @@ export default function SkillsTagInput({
   function addSkill(skill) {
     const trimmed = skill.trim()
     if (!trimmed || atLimit) return
+    if (splitCommas) {
+      const { skills: next, leftover } = addSkillsFromText(skills, trimmed, MAX_SKILLS)
+      setQuery(leftover)
+      setShowSuggestions(false)
+      if (next.length !== skills.length) onChange(next)
+      return
+    }
     setQuery('')
     setShowSuggestions(false)
     if (skills.some((s) => s.toLowerCase() === trimmed.toLowerCase())) return

@@ -3,6 +3,7 @@ import { SKILL_CATEGORIES } from '../../../../lib/skillCategories.js'
 import SkillCategorySection from '../../../../components/SkillCategorySection.jsx'
 import { supabase } from '../../../../lib/supabase.js'
 import { useDraftAutosave } from '../../../../lib/useDraftAutosave.js'
+import { addSkillsFromText } from '../../../../lib/skillInput.js'
 
 const MAX_SKILLS = 10
 
@@ -24,12 +25,11 @@ export default function Step2Skills({ initial, onContinue, onBack, saving }) {
   function addCustomSkill() {
     const value = input.trim()
     if (!value || atLimit) return
-    setSkills((prev) => {
-      if (prev.length >= MAX_SKILLS) return prev
-      if (prev.some((s) => s.toLowerCase() === value.toLowerCase())) return prev
-      return [...prev, value]
-    })
-    setInput('')
+    // Several skills typed with commas are added separately; any that don't
+    // fit under the limit stay in the box.
+    const { skills: next, leftover } = addSkillsFromText(skills, value, MAX_SKILLS)
+    setSkills(next)
+    setInput(leftover)
   }
 
   function handleKeyDown(e) {

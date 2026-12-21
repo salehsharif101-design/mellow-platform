@@ -726,6 +726,7 @@ function SkillsSection({ skills, setSkills, errorField, fieldRefs }) {
       <h3 style={{ fontSize: 16, marginBottom: 12 }}>Skills</h3>
       <div style={{ maxWidth: 420 }}>
         <SkillsTagInput
+          splitCommas
           label="Skills"
           value={skills}
           onChange={setSkills}
