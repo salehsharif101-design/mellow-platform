@@ -64,6 +64,26 @@ function stageValueFor(application) {
   return application.custom_stage_id ? `custom:${application.custom_stage_id}` : application.status
 }
 
+// Some candidates typed several skills into one entry ("POWER BI, EXCEL,
+// PYTHON"). For display and filtering only, each entry is split on commas,
+// trimmed and emptied of blanks, and repeats within one candidate are dropped
+// ignoring case. Stored profile data is never changed.
+function splitSkills(skills) {
+  const seen = new Set()
+  const out = []
+  for (const entry of skills || []) {
+    if (typeof entry !== 'string') continue
+    for (const piece of entry.split(',')) {
+      const skill = piece.trim()
+      const key = skill.toLowerCase()
+      if (!skill || seen.has(key)) continue
+      seen.add(key)
+      out.push(skill)
+    }
+  }
+  return out
+}
+
 // The skill chips, collapsed to their first row with the talent feed's "Show
 // more" / "Show less" link. How many fit on that row depends on the screen,
 // so it's measured. Chips below it are made invisible as well as clipped, so
@@ -309,14 +329,20 @@ export default function RoleApplicants() {
   }, [user, roleId])
 
   const allSkills = useMemo(() => {
-    const set = new Set()
-    applications.forEach((a) => (a.candidate_profiles?.skills || []).forEach((s) => set.add(s)))
-    return Array.from(set).sort()
+    // One chip per skill ignoring case, labelled with the first spelling seen.
+    const byKey = new Map()
+    applications.forEach((a) =>
+      splitSkills(a.candidate_profiles?.skills).forEach((s) => {
+        if (!byKey.has(s.toLowerCase())) byKey.set(s.toLowerCase(), s)
+      }),
+    )
+    return Array.from(byKey.values()).sort()
   }, [applications])
 
   const filtered = useMemo(() => {
     if (activeSkills.size === 0) return applications
-    return applications.filter((a) => (a.candidate_profiles?.skills || []).some((s) => activeSkills.has(s)))
+    const wanted = new Set([...activeSkills].map((s) => s.toLowerCase()))
+    return applications.filter((a) => splitSkills(a.candidate_profiles?.skills).some((s) => wanted.has(s.toLowerCase())))
   }, [applications, activeSkills])
 
   function toggleSkill(skill) {
@@ -689,6 +715,7 @@ export default function RoleApplicants() {
                 const customStage = a.custom_stage_id ? pipelineStages.find((s) => s.id === a.custom_stage_id) : null
                 const badgeLabel = customStage ? customStage.name : STATUS_LABELS[a.status]
                 const badgeColors = customStage ? stageBadgeColor(customStage, role.id) : STATUS_COLORS[a.status]
+                const candidateSkills = splitSkills(c.skills)
                 const candidateNotes = notesByCandidate[c.id] || []
                 const events = activityByCandidate[c.id] || []
                 const candidateQuestions = questionsByCandidate[c.id] || []
@@ -760,14 +787,14 @@ export default function RoleApplicants() {
                         <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>
                           Applied {formatRelativeTime(a.applied_at)}
                         </p>
-                        {(c.skills?.length > 0 || c.availability) && (
+                        {(candidateSkills.length > 0 || c.availability) && (
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                             {c.availability && (
                               <span className="tag" style={{ fontSize: 11, background: '#e3f9e9', color: '#0f7a3d' }}>
                                 Available: {c.availability}
                               </span>
                             )}
-                            {c.skills?.slice(0, 4).map((s) => (
+                            {candidateSkills.slice(0, 4).map((s) => (
                               <span key={s} className="tag" style={{ fontSize: 11 }}>
                                 {s}
                               </span>
