@@ -14,6 +14,7 @@ import RoleAnalyticsPanel from '../../components/RoleAnalyticsPanel.jsx'
 import ManageStagesModal from '../../components/ManageStagesModal.jsx'
 import AskQuestionModal from '../../components/AskQuestionModal.jsx'
 import VideoPlayCard from '../../components/VideoPlayCard.jsx'
+import ApplicantVideoPlayer from '../../components/ApplicantVideoPlayer.jsx'
 import {
   STATUS_LABELS,
   STATUS_COLORS,
@@ -172,6 +173,7 @@ export default function RoleApplicants() {
   const [messageSent, setMessageSent] = useState(false)
   const [notesOpenIds, setNotesOpenIds] = useState(new Set())
   const [activityOpenIds, setActivityOpenIds] = useState(new Set())
+  const [videoOpenIds, setVideoOpenIds] = useState(new Set())
   const [addingStageId, setAddingStageId] = useState(null)
   const [newStageDraft, setNewStageDraft] = useState('')
   const [showManageStages, setShowManageStages] = useState(false)
@@ -214,7 +216,7 @@ export default function RoleApplicants() {
       const appsRequest = supabase
         .from('applications')
         .select(
-          'id, status, custom_stage_id, applied_at, viewed_at, candidate_profiles(id, user_id, username, full_name, avatar_url, job_title, current_company, skills, years_of_experience, availability)',
+          'id, status, custom_stage_id, applied_at, viewed_at, candidate_profiles(id, user_id, username, full_name, avatar_url, job_title, current_company, skills, years_of_experience, availability, intro_video_url, intro_video_width, intro_video_height)',
         )
         .eq('role_id', roleId)
         .order('applied_at', { ascending: false })
@@ -692,6 +694,7 @@ export default function RoleApplicants() {
                 const candidateQuestions = questionsByCandidate[c.id] || []
                 const notesOpen = notesOpenIds.has(a.id)
                 const activityOpen = activityOpenIds.has(a.id)
+                const videoOpen = videoOpenIds.has(a.id) && Boolean(c.intro_video_url)
                 return (
                   <div
                     key={a.id}
@@ -734,6 +737,21 @@ export default function RoleApplicants() {
                           <span className="tag" style={{ fontSize: 11, ...badgeColors }}>
                             {badgeLabel}
                           </span>
+                          {c.intro_video_url && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              style={{ padding: '4px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                              aria-expanded={videoOpen}
+                              aria-label={`${videoOpen ? 'Hide' : 'Watch'} ${c.full_name}'s profile video`}
+                              onClick={() => toggleOpen(setVideoOpenIds, a.id)}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M8 5v14l11-7z" />
+                              </svg>
+                              {videoOpen ? 'Hide video' : 'Watch video'}
+                            </button>
+                          )}
                         </div>
                         <p style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 2 }}>
                           {c.current_company ? `${c.job_title} at ${c.current_company}` : c.job_title}
@@ -833,6 +851,19 @@ export default function RoleApplicants() {
                         )}
                       </div>
                     </div>
+
+                    {/* Playing counts as viewing the applicant, the same as opening
+                        their profile: markProfileViewed clears the New dot. */}
+                    {videoOpen && (
+                      <div style={{ marginTop: 14 }}>
+                        <ApplicantVideoPlayer
+                          url={c.intro_video_url}
+                          width={c.intro_video_width}
+                          height={c.intro_video_height}
+                          onPlay={() => markProfileViewed(a)}
+                        />
+                      </div>
+                    )}
 
                     <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
                       <button
