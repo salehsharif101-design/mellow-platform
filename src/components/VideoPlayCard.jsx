@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { pauseOtherVideos, isTouchDevice } from '../lib/videoPlayback.js'
 import { parseVideoLink } from '../lib/videoLink.js'
-import Modal from './Modal.jsx'
 
 // A YouTube or Vimeo link (company and work videos can be one) is embedded;
 // anything else is an uploaded video file.
@@ -10,108 +9,34 @@ export default function VideoPlayCard(props) {
   return link ? <EmbeddedVideoCard link={link} {...props} /> : <UploadedVideoCard {...props} />
 }
 
-// YouTube and Vimeo choose their controls from the size of their own player:
-// below roughly this width YouTube drops its fullscreen button and Vimeo
-// folds its buttons away. No iframe attribute changes that, so a linked video
-// narrower than this gets an "Expand" button that opens it larger in a pop-up.
-const EXPAND_BELOW_PX = 300
-
-function EmbedFrame({ src, eager = false }) {
-  return (
-    <iframe
-      src={src}
-      title="Linked video"
-      loading={eager ? 'eager' : 'lazy'}
-      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-      allowFullScreen
-      referrerPolicy="strict-origin-when-cross-origin"
-      style={{ width: '100%', height: '100%', display: 'block', border: 0 }}
-    />
-  )
-}
-
 // Same box as an uploaded video. The player's own size can't be read, so it is
 // 16:9 except for YouTube Shorts shown with format="auto".
 function EmbeddedVideoCard({ link, style, format = 'vertical' }) {
   const isPortrait = format === 'auto' && link.portrait
-  const boxRef = useRef(null)
-  const [narrow, setNarrow] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-
-  useEffect(() => {
-    const box = boxRef.current
-    if (!box || typeof ResizeObserver === 'undefined') return undefined
-    const check = () => setNarrow(box.clientWidth > 0 && box.clientWidth < EXPAND_BELOW_PX)
-    check()
-    const observer = new ResizeObserver(check)
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [])
-
   return (
-    <>
-      <div
-        ref={boxRef}
-        style={{
-          position: 'relative',
-          borderRadius: 10,
-          overflow: 'hidden',
-          background: '#000',
-          aspectRatio: isPortrait ? '9 / 16' : '16 / 9',
-          width: '100%',
-          maxWidth: isPortrait ? 400 : 640,
-          margin: '0 auto',
-          ...style,
-        }}
-      >
-        {/* Not rendered while the pop-up is open, so it can't keep playing under it. */}
-        {!expanded && <EmbedFrame src={link.embedUrl} />}
-      </div>
-      {narrow && (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          aria-label="Expand video"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            marginTop: 6,
-            padding: 0,
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            fontSize: 12,
-            fontWeight: 600,
-            color: 'var(--color-primary)',
-          }}
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
-          </svg>
-          Expand video
-        </button>
-      )}
-      {expanded && (
-        <Modal title="Video" onClose={() => setExpanded(false)} width={720}>
-          <div
-            style={{
-              position: 'relative',
-              borderRadius: 10,
-              overflow: 'hidden',
-              background: '#000',
-              aspectRatio: isPortrait ? '9 / 16' : '16 / 9',
-              width: '100%',
-              maxWidth: isPortrait ? 360 : 'none',
-              margin: '0 auto',
-            }}
-          >
-            {/* Opened by a tap, so it may start playing straight away. */}
-            <EmbedFrame src={`${link.embedUrl}&autoplay=1`} eager />
-          </div>
-        </Modal>
-      )}
-    </>
+    <div
+      style={{
+        position: 'relative',
+        borderRadius: 10,
+        overflow: 'hidden',
+        background: '#000',
+        aspectRatio: isPortrait ? '9 / 16' : '16 / 9',
+        width: '100%',
+        maxWidth: isPortrait ? 400 : 640,
+        margin: '0 auto',
+        ...style,
+      }}
+    >
+      <iframe
+        src={link.embedUrl}
+        title="Linked video"
+        loading="lazy"
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        style={{ width: '100%', height: '100%', display: 'block', border: 0 }}
+      />
+    </div>
   )
 }
 
