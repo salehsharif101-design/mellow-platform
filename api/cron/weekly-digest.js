@@ -101,7 +101,7 @@ async function sendTalentDigests(supabase, since) {
       to: email,
       subject: 'Your Mellow week in review',
       html: renderEmailHtml({
-        heading: 'Here is what happened this week',
+        heading: 'Here is what happened last week',
         bodyText: `${summary} Keep your profile updated and your next opportunity could be one view away.`,
         ctaLabel: 'View my dashboard',
         ctaUrl: `${SITE_URL}/dashboard`,
@@ -208,7 +208,7 @@ async function sendEmployerDigests(supabase, since) {
       to: emails,
       subject: 'Your Mellow hiring update',
       html: renderEmailHtml({
-        heading: 'Here is what happened this week',
+        heading: 'Here is what happened last week',
         bodyText: `${summary} Log in to review your applicants, browse new talent and keep your pipeline moving.`,
         ctaLabel: 'View my dashboard',
         ctaUrl: `${SITE_URL}/employer/dashboard`,
