@@ -670,7 +670,8 @@ export default function TalentFeed() {
     const onControls = e.target === video && clientY > video.getBoundingClientRect().bottom - VIDEO_CONTROLS_HEIGHT
     // Touches in the work video pop-up reach the card too (React passes them up
     // from the pop-up), and dragging a progress bar must not count as a swipe.
-    touchStartXRef.current = workVideoOpen || onControls ? null : clientX
+    // Nor may anything on a fullscreen video, which hides the card.
+    touchStartXRef.current = workVideoOpen || onControls || document.fullscreenElement ? null : clientX
   }
 
   function handleTouchEnd(e) {
