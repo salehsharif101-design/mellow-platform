@@ -11,7 +11,7 @@ export default function VideoPlayCard(props) {
 
 // Same box as an uploaded video. The player's own size can't be read, so it is
 // 16:9 except for YouTube Shorts shown with format="auto".
-function EmbeddedVideoCard({ link, style, format = 'vertical' }) {
+function EmbeddedVideoCard({ link, style, format = 'vertical', autoPlay = false }) {
   const isPortrait = format === 'auto' && link.portrait
   return (
     <div
@@ -28,7 +28,7 @@ function EmbeddedVideoCard({ link, style, format = 'vertical' }) {
       }}
     >
       <iframe
-        src={link.embedUrl}
+        src={autoPlay ? `${link.embedUrl}&autoplay=1` : link.embedUrl}
         title="Linked video"
         loading="lazy"
         allow="autoplay; encrypted-media; fullscreen; picture-in-picture"

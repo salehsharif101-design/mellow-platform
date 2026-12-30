@@ -15,6 +15,7 @@ import ManageStagesModal from '../../components/ManageStagesModal.jsx'
 import AskQuestionModal from '../../components/AskQuestionModal.jsx'
 import VideoPlayCard from '../../components/VideoPlayCard.jsx'
 import ApplicantVideoPlayer from '../../components/ApplicantVideoPlayer.jsx'
+import WorkVideoButton from '../../components/WorkVideoButton.jsx'
 import {
   STATUS_LABELS,
   STATUS_COLORS,
@@ -236,7 +237,7 @@ export default function RoleApplicants() {
       const appsRequest = supabase
         .from('applications')
         .select(
-          'id, status, custom_stage_id, applied_at, viewed_at, candidate_profiles(id, user_id, username, full_name, avatar_url, job_title, current_company, skills, years_of_experience, availability, intro_video_url, intro_video_width, intro_video_height)',
+          'id, status, custom_stage_id, applied_at, viewed_at, candidate_profiles(id, user_id, username, full_name, avatar_url, job_title, current_company, skills, years_of_experience, availability, intro_video_url, intro_video_width, intro_video_height, candidate_videos(id, label, video_url, description, created_at))',
         )
         .eq('role_id', roleId)
         .order('applied_at', { ascending: false })
@@ -779,6 +780,7 @@ export default function RoleApplicants() {
                               {videoOpen ? 'Hide video' : 'Watch video'}
                             </button>
                           )}
+                          <WorkVideoButton videos={c.candidate_videos} candidateName={c.full_name} />
                         </div>
                         <p style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 2 }}>
                           {c.current_company ? `${c.job_title} at ${c.current_company}` : c.job_title}

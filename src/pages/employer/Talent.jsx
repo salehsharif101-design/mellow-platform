@@ -8,6 +8,7 @@ import { getCachedPage, setCachedPage, KEEP_ROLE_LIST, cacheStamp, discardCached
 import { calculateMatchScore } from '../../lib/matchScore.js'
 import EmptyState from '../../components/EmptyState.jsx'
 import VideoPlayCard from '../../components/VideoPlayCard.jsx'
+import WorkVideoButton from '../../components/WorkVideoButton.jsx'
 import { pauseOtherVideos } from '../../lib/videoPlayback.js'
 import CandidateAvatar from '../../components/CandidateAvatar.jsx'
 import ListPageSkeleton from '../../components/ListPageSkeleton.jsx'
@@ -140,7 +141,7 @@ export default function TalentFeed() {
   const [employerId, setEmployerId] = useState(cached?.employerId ?? null)
   const [candidates, setCandidates] = useState(cached?.candidates ?? [])
   const [shortlistedIds, setShortlistedIds] = useState(new Set(cached?.shortlistedIds ?? []))
-  const [workVideoCounts, setWorkVideoCounts] = useState(cached?.workVideoCounts ?? {})
+  const [workVideos, setWorkVideos] = useState(cached?.workVideos ?? {})
   // For the status filter.
   const [rejectedIds, setRejectedIds] = useState(new Set(cached?.rejectedIds ?? []))
   const [messagedUserIds, setMessagedUserIds] = useState(new Set(cached?.messagedUserIds ?? []))
@@ -280,7 +281,7 @@ export default function TalentFeed() {
           // the feed doesn't show is simply never looked up.
           supabase
             .from('candidate_videos')
-            .select('candidate_id, candidate_profiles!inner(is_live)')
+            .select('id, candidate_id, label, video_url, description, created_at, candidate_profiles!inner(is_live)')
             .eq('candidate_profiles.is_live', true)
             .eq('candidate_profiles.is_open_to_opportunities', true)
             .not('candidate_profiles.intro_video_url', 'is', null),
@@ -332,11 +333,12 @@ export default function TalentFeed() {
       const roles = rolesData || []
       setMyRoles(roles)
 
-      const counts = {}
+      const videosByCandidate = {}
       ;(videoRows || []).forEach((v) => {
-        counts[v.candidate_id] = (counts[v.candidate_id] || 0) + 1
+        if (!videosByCandidate[v.candidate_id]) videosByCandidate[v.candidate_id] = []
+        videosByCandidate[v.candidate_id].push(v)
       })
-      setWorkVideoCounts(counts)
+      setWorkVideos(videosByCandidate)
 
       setLoading(false)
 
@@ -348,7 +350,7 @@ export default function TalentFeed() {
           rejectedIds: rejected,
           messagedUserIds: messaged,
           untickedIds: unticked,
-          workVideoCounts: counts,
+          workVideos: videosByCandidate,
           myRoles: roles,
         }, stamp)
       }
@@ -936,13 +938,18 @@ export default function TalentFeed() {
                     <SkillTags skills={c.skills} max={2} gap={4} tagStyle={{ fontSize: 11, padding: '2px 8px' }} />
                   )}
 
-                  {c.availability && (
-                    <span
-                      className="tag"
-                      style={{ fontSize: 11, padding: '2px 8px', background: '#e3f9e9', color: '#0f7a3d', width: 'fit-content' }}
-                    >
-                      {c.availability}
-                    </span>
+                  {(c.availability || workVideos[c.id]) && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      {c.availability && (
+                        <span
+                          className="tag"
+                          style={{ fontSize: 11, padding: '2px 8px', background: '#e3f9e9', color: '#0f7a3d', width: 'fit-content' }}
+                        >
+                          {c.availability}
+                        </span>
+                      )}
+                      <WorkVideoButton videos={workVideos[c.id]} candidateName={c.full_name} />
+                    </div>
                   )}
                 </div>
               </div>
@@ -1005,7 +1012,7 @@ export default function TalentFeed() {
                     </p>
                   )}
                   <Headline text={c.headline} lines={3} fontSize={14} style={{ marginTop: 6 }} />
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
                     {score !== null && (
                       <span className="tag" style={{ fontSize: 12, background: 'var(--color-primary)', color: '#fff', fontWeight: 700 }}>
                         {score}% match
@@ -1016,19 +1023,7 @@ export default function TalentFeed() {
                         {c.availability}
                       </span>
                     )}
-                    {workVideoCounts[c.id] > 0 && (
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: 'var(--color-primary)',
-                        }}
-                      >
-                        {workVideoCounts[c.id]} work video{workVideoCounts[c.id] === 1 ? '' : 's'}
-                      </span>
-                    )}
+                    <WorkVideoButton videos={workVideos[c.id]} candidateName={c.full_name} />
                   </div>
                 </div>
 

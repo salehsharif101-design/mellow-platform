@@ -614,6 +614,48 @@ textarea.input:focus {
   font-weight: 600;
 }
 
+/* The work video icon (WorkVideoButton): a 32px tap area around a 24px
+   circle. The negative margin keeps it taking up only the circle's space. */
+.work-video-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.work-video-btn > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-border-input);
+  color: var(--color-primary);
+  transition: background-color 0.15s ease;
+}
+
+.work-video-btn:hover > span {
+  background: var(--color-bg-soft);
+}
+
+/* The work video pop-up (WorkVideoButton): keeps a tall phone recording
+   within the screen. */
+.work-video-stage > div {
+  max-height: 60vh;
+  margin: 0 auto;
+}
+
 /* SkillsTagInput's suggestion dropdown items */
 .skill-suggestion-item:hover {
   background: var(--color-bg-soft);
