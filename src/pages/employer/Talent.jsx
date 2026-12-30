@@ -27,6 +27,9 @@ const STATUS_FILTERS = [
 ]
 const VIEW_MODE_KEY = 'mellow_talent_view_mode'
 const SWIPE_THRESHOLD = 80
+// The strip along the bottom of the quick screen video that holds its
+// progress bar and buttons. A drag starting there isn't a swipe.
+const VIDEO_CONTROLS_HEIGHT = 72
 const SKILLS_SHOWN_COLLAPSED = 10
 const SKIPPED_KEY_PREFIX = 'mellow_talent_skipped_'
 // Cards (and so their photos and videos) are rendered this many at a time,
@@ -193,6 +196,7 @@ export default function TalentFeed() {
   const swipeSoundOnRef = useRef(false)
   // The muted setting this page last applied, to tell it from the employer's.
   const swipeMutedRef = useRef(true)
+  const releaseFocusTimerRef = useRef(null)
 
   useEffect(() => {
     if (employerId) setSkippedIds(loadSkipped(employerId))
@@ -581,6 +585,7 @@ export default function TalentFeed() {
   }
 
   function handleSwipeVolumeChange(e) {
+    releaseSwipeVideoFocusSoon()
     const { muted } = e.currentTarget
     if (muted === swipeMutedRef.current) return
     swipeMutedRef.current = muted
@@ -596,6 +601,33 @@ export default function TalentFeed() {
     // Muted videos start by themselves (autoPlay).
     if (swipeSoundOnRef.current) playSwipeVideo(video)
   }, [swipeMode, swipeCandidate?.id])
+
+  // While one of the player's controls has focus, the browser keeps its clicks
+  // and key presses from the page, so focus is handed back once a control has
+  // done something. The wait lets a drag along a slider finish.
+  function releaseSwipeVideoFocusSoon() {
+    clearTimeout(releaseFocusTimerRef.current)
+    releaseFocusTimerRef.current = setTimeout(() => {
+      const video = swipeVideoRef.current
+      if (!video || document.activeElement !== video || document.fullscreenElement) return
+      // Someone who tabbed onto the player itself keeps their place.
+      if (video.matches(':focus-visible')) return
+      video.blur()
+    }, 250)
+  }
+
+  function handleSwipeVideoSeeked(e) {
+    // The loop starting again is a seek too, and isn't the employer's doing.
+    if (e.currentTarget.currentTime > 0.3) releaseSwipeVideoFocusSoon()
+  }
+
+  // Leaving fullscreen: focus was left on the player while it lasted.
+  useEffect(() => {
+    if (!swipeMode) return
+    document.addEventListener('fullscreenchange', releaseSwipeVideoFocusSoon)
+    return () => document.removeEventListener('fullscreenchange', releaseSwipeVideoFocusSoon)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swipeMode])
 
   // The intro video stops while a work video is open, and carries on
   // afterwards unless the employer had paused it.
@@ -616,6 +648,8 @@ export default function TalentFeed() {
   useEffect(() => {
     if (!swipeMode || workVideoOpen) return
     function onKeyDown(e) {
+      // A fullscreen video hides the card, so keys mustn't act on it.
+      if (document.fullscreenElement) return
       if (e.key === 'Escape') {
         closeSwipeMode()
         return
@@ -630,9 +664,13 @@ export default function TalentFeed() {
   }, [swipeMode, swipeCandidate, shortlistedIds, workVideoOpen])
 
   function handleTouchStart(e) {
+    const { clientX, clientY } = e.touches[0]
+    const video = swipeVideoRef.current
+    // The player's controls report touches as the video's own.
+    const onControls = e.target === video && clientY > video.getBoundingClientRect().bottom - VIDEO_CONTROLS_HEIGHT
     // Touches in the work video pop-up reach the card too (React passes them up
     // from the pop-up), and dragging a progress bar must not count as a swipe.
-    touchStartXRef.current = workVideoOpen ? null : e.touches[0].clientX
+    touchStartXRef.current = workVideoOpen || onControls ? null : clientX
   }
 
   function handleTouchEnd(e) {
@@ -699,7 +737,7 @@ export default function TalentFeed() {
                 {swipeCandidate.intro_video_url ? (
                   // One element for every candidate (no key): iPhones allow
                   // sound per element, so a new one would start muted again.
-                  <video ref={swipeVideoRef} src={swipeCandidate.intro_video_url} autoPlay muted loop playsInline preload="none" controls controlsList="nodownload" onVolumeChange={handleSwipeVolumeChange} onPlay={(e) => pauseOtherVideos(e.currentTarget)} />
+                  <video ref={swipeVideoRef} src={swipeCandidate.intro_video_url} autoPlay muted loop playsInline preload="none" controls controlsList="nodownload" onVolumeChange={handleSwipeVolumeChange} onPause={releaseSwipeVideoFocusSoon} onRateChange={releaseSwipeVideoFocusSoon} onSeeked={handleSwipeVideoSeeked} onPlay={(e) => { pauseOtherVideos(e.currentTarget); releaseSwipeVideoFocusSoon() }} />
                 ) : (
                   <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--color-bg-soft)' }}>
                     <CandidateAvatar avatarUrl={swipeCandidate.avatar_url} fullName={swipeCandidate.full_name} size={120} style={{ fontSize: 42 }} />
