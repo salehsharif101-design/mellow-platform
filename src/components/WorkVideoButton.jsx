@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Modal from './Modal.jsx'
 import VideoPlayCard from './VideoPlayCard.jsx'
 import ApplicantVideoPlayer from './ApplicantVideoPlayer.jsx'
@@ -11,8 +11,33 @@ import { pauseOtherVideos } from '../lib/videoPlayback.js'
 //
 // Deliberately separate from the profile video: playing a work video doesn't
 // mark an applicant as viewed.
-export default function WorkVideoButton({ videos, candidateName }) {
+//
+// onOpen, onClose and closeOnEscape are for a page that has to stand still
+// while the pop-up is open (the quick screen). onClose also runs if the button
+// is removed while open.
+export default function WorkVideoButton({ videos, candidateName, onOpen, onClose, closeOnEscape = false }) {
   const [openId, setOpenId] = useState(null)
+  const isOpen = Boolean(videos?.some((v) => v.id === openId))
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+    return () => onClose?.()
+    // Keyed on opening and closing only: a new onClose from a re-render
+    // mustn't count as closing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen])
+
+  useEffect(() => {
+    if (!isOpen || !closeOnEscape) return undefined
+    function onKeyDown(e) {
+      if (e.key !== 'Escape') return
+      // Capture phase, and stopped here, so the page's own Escape never runs.
+      e.stopPropagation()
+      setOpenId(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [isOpen, closeOnEscape])
 
   if (!videos?.length) return null
 
@@ -20,6 +45,8 @@ export default function WorkVideoButton({ videos, candidateName }) {
   const current = newestFirst.find((v) => v.id === openId)
 
   function open() {
+    // Before anything is paused, so the page can see what was playing.
+    onOpen?.()
     // A linked video plays in an iframe, which can't pause the page's own
     // videos from its play event, so they're paused here.
     pauseOtherVideos(null)

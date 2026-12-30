@@ -184,6 +184,10 @@ export default function TalentFeed() {
   const [swipeSkippedIds, setSwipeSkippedIds] = useState(() => new Set())
   const [skippedIds, setSkippedIds] = useState(() => new Set())
   const touchStartXRef = useRef(null)
+  // Quick screen: while a work video pop-up is open, nothing behind it acts.
+  const [workVideoOpen, setWorkVideoOpen] = useState(false)
+  const swipeVideoRef = useRef(null)
+  const resumeSwipeVideoRef = useRef(false)
 
   useEffect(() => {
     if (employerId) setSkippedIds(loadSkipped(employerId))
@@ -555,8 +559,24 @@ export default function TalentFeed() {
     setSwipeSkippedIds((prev) => new Set(prev).add(swipeCandidate.id))
   }
 
+  // The intro video stops while a work video is open, and carries on
+  // afterwards unless the employer had paused it.
+  function handleWorkVideoOpen() {
+    const v = swipeVideoRef.current
+    // Not started yet counts as playing, as it was about to autoplay. Pausing
+    // it then also stops it starting behind the pop-up.
+    resumeSwipeVideoRef.current = Boolean(v) && (!v.paused || v.played.length === 0)
+    v?.pause()
+    setWorkVideoOpen(true)
+  }
+
+  function handleWorkVideoClose() {
+    setWorkVideoOpen(false)
+    if (resumeSwipeVideoRef.current) swipeVideoRef.current?.play().catch(() => {})
+  }
+
   useEffect(() => {
-    if (!swipeMode) return
+    if (!swipeMode || workVideoOpen) return
     function onKeyDown(e) {
       if (e.key === 'Escape') {
         closeSwipeMode()
@@ -569,10 +589,12 @@ export default function TalentFeed() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [swipeMode, swipeCandidate, shortlistedIds])
+  }, [swipeMode, swipeCandidate, shortlistedIds, workVideoOpen])
 
   function handleTouchStart(e) {
-    touchStartXRef.current = e.touches[0].clientX
+    // Touches in the work video pop-up reach the card too (React passes them up
+    // from the pop-up), and dragging a progress bar must not count as a swipe.
+    touchStartXRef.current = workVideoOpen ? null : e.touches[0].clientX
   }
 
   function handleTouchEnd(e) {
@@ -595,7 +617,9 @@ export default function TalentFeed() {
 
   if (swipeMode) {
     return (
-      <div className="swipe-overlay">
+      // inert: with the pop-up open, Tab, Enter and Space can't reach the
+      // buttons behind it.
+      <div className="swipe-overlay" inert={workVideoOpen ? '' : undefined}>
         <div className="swipe-topbar">
           <button type="button" className="btn btn-ghost" onClick={closeSwipeMode} style={{ padding: '7px 14px', fontSize: 13 }}>
             Exit
@@ -635,7 +659,7 @@ export default function TalentFeed() {
             <div className="swipe-card" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
               <div className="swipe-card-media">
                 {swipeCandidate.intro_video_url ? (
-                  <video key={swipeCandidate.id} src={swipeCandidate.intro_video_url} autoPlay muted loop playsInline preload="none" controls controlsList="nodownload" onPlay={(e) => pauseOtherVideos(e.currentTarget)} />
+                  <video ref={swipeVideoRef} key={swipeCandidate.id} src={swipeCandidate.intro_video_url} autoPlay muted loop playsInline preload="none" controls controlsList="nodownload" onPlay={(e) => pauseOtherVideos(e.currentTarget)} />
                 ) : (
                   <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--color-bg-soft)' }}>
                     <CandidateAvatar avatarUrl={swipeCandidate.avatar_url} fullName={swipeCandidate.full_name} size={120} style={{ fontSize: 42 }} />
@@ -658,8 +682,20 @@ export default function TalentFeed() {
                   <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>{swipeCandidate.location}</p>
                 )}
                 <Headline text={swipeCandidate.headline} lines={3} fontSize={13} style={{ marginTop: 6 }} />
-                {swipeCandidate.skills?.length > 0 && (
-                  <SkillTags skills={swipeCandidate.skills} max={3} gap={6} tagStyle={{ fontSize: 12 }} style={{ marginTop: 8 }} />
+                {(swipeCandidate.skills?.length > 0 || workVideos[swipeCandidate.id]) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 8 }}>
+                    {swipeCandidate.skills?.length > 0 && (
+                      <SkillTags skills={swipeCandidate.skills} max={3} gap={6} tagStyle={{ fontSize: 12 }} />
+                    )}
+                    <WorkVideoButton
+                      key={swipeCandidate.id}
+                      videos={workVideos[swipeCandidate.id]}
+                      candidateName={swipeCandidate.full_name}
+                      onOpen={handleWorkVideoOpen}
+                      onClose={handleWorkVideoClose}
+                      closeOnEscape
+                    />
+                  </div>
                 )}
               </div>
             </div>
