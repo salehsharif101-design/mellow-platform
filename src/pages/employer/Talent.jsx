@@ -493,7 +493,7 @@ export default function TalentFeed() {
     })
   }
 
-  async function shortlist(candidateId) {
+  async function shortlist(candidateId, { sendEmail = true } = {}) {
     if (!employerId) return
     setActionError('')
     setSavingId(candidateId)
@@ -510,7 +510,7 @@ export default function TalentFeed() {
     }
     if (!insertError) {
       setShortlistedIds((prev) => new Set(prev).add(candidateId))
-      notify('shortlist-notification', { shortlistId: data.id })
+      if (sendEmail) notify('shortlist-notification', { shortlistId: data.id })
     } else if (insertError.code === '23505') {
       // Already shortlisted (e.g. a stale cache raced a second tab) — not
       // a real failure, so just reflect reality rather than showing an error.
@@ -553,7 +553,8 @@ export default function TalentFeed() {
     if (!swipeCandidate || statusFilter === 'rejected') return
     const candidateId = swipeCandidate.id
     setSwipeIndex((i) => i + 1)
-    if (!shortlistedIds.has(candidateId)) shortlist(candidateId)
+    // Shortlisting from the quick screen doesn't email the candidate.
+    if (!shortlistedIds.has(candidateId)) shortlist(candidateId, { sendEmail: false })
   }
 
   function handleSwipeSkip() {
