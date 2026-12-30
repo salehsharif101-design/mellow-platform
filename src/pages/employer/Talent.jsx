@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigationType } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
@@ -188,6 +188,11 @@ export default function TalentFeed() {
   const [workVideoOpen, setWorkVideoOpen] = useState(false)
   const swipeVideoRef = useRef(null)
   const resumeSwipeVideoRef = useRef(false)
+  // Quick screen intro videos start muted. Once the employer turns sound on or
+  // off, that carries over to the next candidates until they leave this page.
+  const swipeSoundOnRef = useRef(false)
+  // The muted setting this page last applied, to tell it from the employer's.
+  const swipeMutedRef = useRef(true)
 
   useEffect(() => {
     if (employerId) setSkippedIds(loadSkipped(employerId))
@@ -559,6 +564,39 @@ export default function TalentFeed() {
     setSwipeSkippedIds((prev) => new Set(prev).add(swipeCandidate.id))
   }
 
+  function setSwipeMuted(video, muted) {
+    swipeMutedRef.current = muted
+    video.muted = muted
+  }
+
+  // A browser can refuse to start a video that has sound. It then plays muted,
+  // which the player's sound button shows. The employer's choice is kept.
+  function playSwipeVideo(video) {
+    video.play().catch((err) => {
+      // Moving on before it starts also rejects, and isn't a refusal.
+      if (err?.name !== 'NotAllowedError' || video.muted) return
+      setSwipeMuted(video, true)
+      video.play().catch(() => {})
+    })
+  }
+
+  function handleSwipeVolumeChange(e) {
+    const { muted } = e.currentTarget
+    if (muted === swipeMutedRef.current) return
+    swipeMutedRef.current = muted
+    swipeSoundOnRef.current = !muted
+  }
+
+  // Runs for each candidate as they come up, within the swipe, click or key
+  // press that brought them, which is when a browser is likeliest to allow sound.
+  useLayoutEffect(() => {
+    const video = swipeVideoRef.current
+    if (!video) return
+    setSwipeMuted(video, !swipeSoundOnRef.current)
+    // Muted videos start by themselves (autoPlay).
+    if (swipeSoundOnRef.current) playSwipeVideo(video)
+  }, [swipeMode, swipeCandidate?.id])
+
   // The intro video stops while a work video is open, and carries on
   // afterwards unless the employer had paused it.
   function handleWorkVideoOpen() {
@@ -572,7 +610,7 @@ export default function TalentFeed() {
 
   function handleWorkVideoClose() {
     setWorkVideoOpen(false)
-    if (resumeSwipeVideoRef.current) swipeVideoRef.current?.play().catch(() => {})
+    if (resumeSwipeVideoRef.current && swipeVideoRef.current) playSwipeVideo(swipeVideoRef.current)
   }
 
   useEffect(() => {
@@ -659,7 +697,9 @@ export default function TalentFeed() {
             <div className="swipe-card" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
               <div className="swipe-card-media">
                 {swipeCandidate.intro_video_url ? (
-                  <video ref={swipeVideoRef} key={swipeCandidate.id} src={swipeCandidate.intro_video_url} autoPlay muted loop playsInline preload="none" controls controlsList="nodownload" onPlay={(e) => pauseOtherVideos(e.currentTarget)} />
+                  // One element for every candidate (no key): iPhones allow
+                  // sound per element, so a new one would start muted again.
+                  <video ref={swipeVideoRef} src={swipeCandidate.intro_video_url} autoPlay muted loop playsInline preload="none" controls controlsList="nodownload" onVolumeChange={handleSwipeVolumeChange} onPlay={(e) => pauseOtherVideos(e.currentTarget)} />
                 ) : (
                   <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--color-bg-soft)' }}>
                     <CandidateAvatar avatarUrl={swipeCandidate.avatar_url} fullName={swipeCandidate.full_name} size={120} style={{ fontSize: 42 }} />
