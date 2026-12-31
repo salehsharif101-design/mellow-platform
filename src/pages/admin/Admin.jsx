@@ -29,7 +29,12 @@ export default function Admin() {
   const [pendingToken, setPendingToken] = useState(null)
   const [codeInput, setCodeInput] = useState('')
 
-  const [activeTab, setActiveTab] = useState('Overview')
+  // The alert email links straight to the Mellow picks tab.
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).get('tab') === 'mellow-picks' ? 'Mellow picks' : 'Overview',
+  )
+  // Roles waiting for picks, shown on that tab.
+  const [picksWaiting, setPicksWaiting] = useState(0)
   const [stats, setStats] = useState(null)
   const [candidates, setCandidates] = useState(null)
   const [employers, setEmployers] = useState(null)
@@ -66,6 +71,13 @@ export default function Admin() {
     if (!authenticated) return
     loadTab(activeTab)
   }, [authenticated, activeTab])
+
+  useEffect(() => {
+    if (!authenticated) return
+    callAdminApi('recommendations-waiting')
+      .then((data) => setPicksWaiting(data.count))
+      .catch(() => {})
+  }, [authenticated])
 
   async function loadTab(tab) {
     setLoadError('')
@@ -278,7 +290,7 @@ export default function Admin() {
               cursor: 'pointer',
             }}
           >
-            {tab}
+            {tab === 'Mellow picks' && picksWaiting > 0 ? `${tab} (${picksWaiting})` : tab}
           </button>
         ))}
       </div>
@@ -303,6 +315,7 @@ export default function Admin() {
           (liveEmployers ? <LiveEmployersTable data={liveEmployers} /> : <p>Loading…</p>)}
         {activeTab === 'Mellow picks' && (
           <RecommendedTab
+            onWaitingChange={setPicksWaiting}
             onSessionExpired={(message) => {
               handleLogOut()
               setAuthError(message)

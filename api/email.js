@@ -19,6 +19,7 @@ import { getServiceClient, unwrap, getCandidateContact, getEmployerContact, getE
 import { escapeHtml } from './_lib/html.js'
 import { sendLiveWelcomeEmail, renderEmployerWelcomeEmail } from './_lib/welcomeEmail.js'
 import { firstNameOf } from './_lib/profileLinkEmails.js'
+import { alertPicksWaiting } from './_lib/picks-alert.js'
 // Pure functions only (no supabase import, no env var reads) — safe to
 // import here unlike src/lib/employerAccess.js (see getCandidateContact's
 // own comment in db.js for why that one specifically can't be).
@@ -662,7 +663,11 @@ export default async function handler(req, res) {
         await sendEmployerWelcome(supabase, body.userId)
         break
       case 'role-live-notification':
-        await sendRoleLiveNotification(supabase, body.roleId)
+        try {
+          await sendRoleLiveNotification(supabase, body.roleId)
+        } finally {
+          await alertPicksWaiting(supabase, body.roleId, userData.user.id)
+        }
         break
       case 'message-notification':
         await sendMessageNotification(supabase, body.messageId)

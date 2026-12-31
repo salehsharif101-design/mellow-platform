@@ -15,6 +15,8 @@ import { deleteUserStorageFiles } from './_lib/storageCleanup.js'
 import { snapshotAccount, recordDeletedAccount } from './_lib/deletedAccounts.js'
 import {
   adminRecommendations,
+  adminRecommendationRole,
+  waitingForPicks,
   draftRecommendations,
   removeFromDraft,
   approveRecommendations,
@@ -757,6 +759,12 @@ export default async function handler(req, res) {
         break
       case 'recommendations':
         result = await adminRecommendations(supabase)
+        break
+      case 'recommendation-role':
+        result = await adminRecommendationRole(supabase, body.roleId)
+        break
+      case 'recommendations-waiting':
+        result = await waitingForPicks(supabase)
         break
       case 'draft-recommendations':
         result = await draftRecommendations(supabase, body.roleId)

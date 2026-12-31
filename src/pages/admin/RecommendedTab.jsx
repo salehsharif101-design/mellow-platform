@@ -9,11 +9,37 @@ function formatDate(value) {
   return new Date(value).toLocaleString()
 }
 
-// "Mellow picks": draft the picks for a role, check them and the email, and
-// approve. Nothing reaches the employer before "Approve and send". A role gets
-// one batch, whose email can be sent again.
-export default function RecommendedTab({ onSessionExpired }) {
+function RoleRow({ role, minMatches, onOpen }) {
+  const state = role.state === 'sent' ? 'Sent' : role.state === 'draft' ? 'Draft ready' : ''
+  return (
+    <div className="card" style={{ padding: 14, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      <div style={{ flex: 1, minWidth: 220 }}>
+        <p style={{ fontWeight: 600, fontSize: 14 }}>
+          {role.companyName}: {role.roleTitle}
+        </p>
+        <p style={muted}>
+          {role.matches} solid {role.matches === 1 ? 'match' : 'matches'}
+          {role.state === 'none' && role.matches < minMatches ? ` · ${minMatches} needed to send` : ''}
+          {state ? ` · ${state}` : ''}
+          {role.roleIsOpen ? '' : ' · role is not open'}
+        </p>
+      </div>
+      <button type="button" className="btn btn-ghost" style={{ padding: '6px 14px', fontSize: 13 }} onClick={onOpen}>
+        Open
+      </button>
+    </div>
+  )
+}
+
+// "Mellow picks": the roles waiting for picks and every other open role. Open
+// one to draft its picks, check them and the email, and approve. Nothing
+// reaches the employer before "Approve and send". A role gets one batch, whose
+// email can be sent again.
+export default function RecommendedTab({ onSessionExpired, onWaitingChange }) {
   const [data, setData] = useState(null)
+  // The role that's open, and its details once loaded.
+  const [openId, setOpenId] = useState(null)
+  const [detail, setDetail] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,9 +48,18 @@ export default function RecommendedTab({ onSessionExpired }) {
   // The role whose email is waiting for "yes, send it again".
   const [resending, setResending] = useState(null)
 
-  async function load() {
+  // The list, or the open role.
+  async function load(roleId = openId) {
     try {
-      setData(await callAdminApi('recommendations'))
+      if (roleId) {
+        setDetail(await callAdminApi('recommendation-role', { roleId }))
+        // Drafting or approving changes how many roles are waiting.
+        onWaitingChange((await callAdminApi('recommendations-waiting')).count)
+      } else {
+        const list = await callAdminApi('recommendations')
+        setData(list)
+        onWaitingChange(list.roles.filter((r) => r.waiting).length)
+      }
     } catch (err) {
       if (err.status === 401) return onSessionExpired(err.message)
       setError(err.message)
@@ -32,9 +67,19 @@ export default function RecommendedTab({ onSessionExpired }) {
   }
 
   useEffect(() => {
-    load()
+    load(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  function show(roleId) {
+    setError('')
+    setNotice('')
+    setDetail(null)
+    setOpenId(roleId)
+    // The list is read again on the way back, as the role may have changed.
+    if (!roleId) setData(null)
+    load(roleId)
+  }
 
   // Every action reloads afterwards, so the list on screen is always the
   // saved draft.
@@ -74,15 +119,53 @@ export default function RecommendedTab({ onSessionExpired }) {
     )
   }
 
-  if (!data) return error ? <p className="form-error">{error}</p> : <p>Loading…</p>
+  const role = openId ? detail : null
+  const waiting = data?.roles.filter((r) => r.waiting) || []
+  const others = data?.roles.filter((r) => !r.waiting) || []
+
+  if (openId ? !detail : !data) {
+    return (
+      <div>
+        {openId && (
+          <button type="button" className="btn btn-ghost" style={{ marginBottom: 16 }} onClick={() => show(null)}>
+            ← All roles
+          </button>
+        )}
+        {error ? <p className="form-error">{error}</p> : <p>Loading…</p>}
+      </div>
+    )
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
       {error && <p className="form-error">{error}</p>}
       {notice && <p style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-primary)' }}>{notice}</p>}
 
-      {data.roles.map((role) => (
-        <div key={role.roleId}>
+      {!openId && (
+        <>
+          {!data.notifyEmailSet && (
+            <p style={muted}>ADMIN_NOTIFY_EMAIL is not set, so no email is sent when a company is waiting for picks.</p>
+          )}
+          {[
+            { heading: `Waiting for picks (${waiting.length})`, roles: waiting, empty: 'No roles are waiting.' },
+            { heading: 'All other roles', roles: others, empty: 'No other open roles.' },
+          ].map((section) => (
+            <div key={section.heading} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h2 style={{ fontSize: 18 }}>{section.heading}</h2>
+              {section.roles.length === 0 && <p style={muted}>{section.empty}</p>}
+              {section.roles.map((r) => (
+                <RoleRow key={r.roleId} role={r} minMatches={data.minMatches} onOpen={() => show(r.roleId)} />
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+
+      {role && (
+        <div>
+          <button type="button" className="btn btn-ghost" style={{ marginBottom: 16 }} disabled={busy} onClick={() => show(null)}>
+            ← All roles
+          </button>
           <h2 style={{ fontSize: 20 }}>
             {role.companyName}: {role.roleTitle}
           </h2>
@@ -189,7 +272,7 @@ export default function RecommendedTab({ onSessionExpired }) {
             </>
           )}
         </div>
-      ))}
+      )}
 
       {confirming && (
         <Modal title="Approve and send?" onClose={() => setConfirming(null)} width={400}>
