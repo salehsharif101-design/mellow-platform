@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigationType } from 'react-router-dom'
+import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
 import { notify } from '../../lib/notify.js'
+import { callRecommendations } from '../../lib/recommendations.js'
 import { getCachedPage, setCachedPage, KEEP_ROLE_LIST, cacheStamp, discardCachedPages, updateCachedPage } from '../../lib/dashboardCache.js'
 import { calculateMatchScore } from '../../lib/matchScore.js'
 import EmptyState from '../../components/EmptyState.jsx'
@@ -138,8 +139,15 @@ function Headline({ text, lines, fontSize, style }) {
 export default function TalentFeed() {
   const { user } = useAuth()
 
+  // "Mellow picks": the dashboard card opens this page with a role id, and
+  // it's then only the quick screen, over that role's picks.
+  const [searchParams] = useSearchParams()
+  const recommendedRoleId = searchParams.get('recommended')
+  const navigate = useNavigate()
+
   const cacheKey = user ? `talent:${user.id}` : null
-  const cached = cacheKey ? getCachedPage(cacheKey) : null
+  // The picks are read against a fresh list, so it can't change mid-review.
+  const cached = cacheKey && !recommendedRoleId ? getCachedPage(cacheKey) : null
 
   const [employerId, setEmployerId] = useState(cached?.employerId ?? null)
   const [candidates, setCandidates] = useState(cached?.candidates ?? [])
@@ -197,6 +205,21 @@ export default function TalentFeed() {
   // The muted setting this page last applied, to tell it from the employer's.
   const swipeMutedRef = useRef(true)
   const releaseFocusTimerRef = useRef(null)
+
+  // The candidate ids still to decide on, in order; null until fetched.
+  const [picks, setPicks] = useState(null)
+  const [picksError, setPicksError] = useState('')
+  // Decisions still being saved, so leaving waits for them and the dashboard
+  // card shows the right count.
+  const pendingDecisionsRef = useRef([])
+  const swipeOpen = swipeMode || Boolean(recommendedRoleId)
+
+  useEffect(() => {
+    if (!user || !recommendedRoleId) return
+    callRecommendations('cards')
+      .then((data) => setPicks(data.cards.find((c) => c.roleId === recommendedRoleId)?.waiting ?? []))
+      .catch(() => setPicksError('Could not load your recommendations — please try again.'))
+  }, [user, recommendedRoleId])
 
   useEffect(() => {
     if (employerId) setSkippedIds(loadSkipped(employerId))
@@ -386,7 +409,8 @@ export default function TalentFeed() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scorableRoles])
 
-  const selectedRole = scorableRoles.find((r) => r.id === selectedRoleId) || null
+  // Recommended candidates are scored against the role they were picked for.
+  const selectedRole = scorableRoles.find((r) => r.id === (recommendedRoleId || selectedRoleId)) || null
 
   function matchScoreFor(candidate) {
     if (!selectedRole) return null
@@ -519,12 +543,25 @@ export default function TalentFeed() {
       setActionError('Could not shortlist that candidate — please try again.')
     }
     setSavingId(null)
+    return !insertError || insertError.code === '23505'
+  }
+
+  function recordDecision(candidateId, decision) {
+    // If this fails the candidate simply stays on the card for next time.
+    return callRecommendations('decide', { roleId: recommendedRoleId, candidateId, decision }).catch(() => {})
   }
 
   // Swipe screening mode — same filtered queue as the grid/list (so any
   // active search/filter carries over into swipe mode too), minus anyone
   // already skipped in an earlier Quick Screen session on this device.
-  const swipeQueue = useMemo(() => filtered.filter((c) => !skippedIds.has(c.id)), [filtered, skippedIds])
+  const feedQueue = useMemo(() => filtered.filter((c) => !skippedIds.has(c.id)), [filtered, skippedIds])
+  // Recommended: just the picks, whatever is searched, filtered or skipped on
+  // this device. Anyone no longer open to employers isn't in `candidates`.
+  const recommendedQueue = useMemo(() => {
+    const byId = new Map(candidates.map((c) => [c.id, c]))
+    return (picks || []).map((id) => byId.get(id)).filter((c) => c && !swipeSkippedIds.has(c.id))
+  }, [candidates, picks, swipeSkippedIds])
+  const swipeQueue = recommendedRoleId ? recommendedQueue : feedQueue
   const swipeCandidate = swipeQueue[swipeIndex]
   const swipeDone = swipeQueue.length > 0 && swipeIndex >= swipeQueue.length
   // Skipped candidates drop out of swipeQueue, so they're added back here to
@@ -539,6 +576,10 @@ export default function TalentFeed() {
   }
 
   function closeSwipeMode() {
+    if (recommendedRoleId) {
+      Promise.allSettled(pendingDecisionsRef.current).then(() => navigate('/employer/dashboard'))
+      return
+    }
     setSwipeMode(false)
   }
 
@@ -554,16 +595,25 @@ export default function TalentFeed() {
     const candidateId = swipeCandidate.id
     setSwipeIndex((i) => i + 1)
     // Shortlisting from the quick screen doesn't email the candidate.
-    if (!shortlistedIds.has(candidateId)) shortlist(candidateId, { sendEmail: false })
+    const saved = shortlistedIds.has(candidateId) ? Promise.resolve(true) : shortlist(candidateId, { sendEmail: false })
+    if (recommendedRoleId) {
+      pendingDecisionsRef.current.push(saved.then((ok) => ok && recordDecision(candidateId, 'shortlisted')))
+    }
   }
 
   function handleSwipeSkip() {
     if (!swipeCandidate) return
-    setSkippedIds((prev) => {
-      const next = new Set(prev).add(swipeCandidate.id)
-      persistSkipped(employerId, next)
-      return next
-    })
+    // A skipped recommendation only leaves the recommendations; Browse talent
+    // still shows them.
+    if (recommendedRoleId) {
+      pendingDecisionsRef.current.push(recordDecision(swipeCandidate.id, 'skipped'))
+    } else {
+      setSkippedIds((prev) => {
+        const next = new Set(prev).add(swipeCandidate.id)
+        persistSkipped(employerId, next)
+        return next
+      })
+    }
     // No setSwipeIndex here: skipping removes the candidate from swipeQueue,
     // so the next one slides into the current index on its own.
     setSwipeSkippedIds((prev) => new Set(prev).add(swipeCandidate.id))
@@ -601,7 +651,7 @@ export default function TalentFeed() {
     setSwipeMuted(video, !swipeSoundOnRef.current)
     // Muted videos start by themselves (autoPlay).
     if (swipeSoundOnRef.current) playSwipeVideo(video)
-  }, [swipeMode, swipeCandidate?.id])
+  }, [swipeOpen, swipeCandidate?.id])
 
   // While one of the player's controls has focus, the browser keeps its clicks
   // and key presses from the page, so focus is handed back once a control has
@@ -624,11 +674,11 @@ export default function TalentFeed() {
 
   // Leaving fullscreen: focus was left on the player while it lasted.
   useEffect(() => {
-    if (!swipeMode) return
+    if (!swipeOpen) return
     document.addEventListener('fullscreenchange', releaseSwipeVideoFocusSoon)
     return () => document.removeEventListener('fullscreenchange', releaseSwipeVideoFocusSoon)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [swipeMode])
+  }, [swipeOpen])
 
   // The intro video stops while a work video is open, and carries on
   // afterwards unless the employer had paused it.
@@ -647,7 +697,7 @@ export default function TalentFeed() {
   }
 
   useEffect(() => {
-    if (!swipeMode || workVideoOpen) return
+    if (!swipeOpen || workVideoOpen) return
     function onKeyDown(e) {
       // A fullscreen video hides the card, so keys mustn't act on it.
       if (document.fullscreenElement) return
@@ -662,7 +712,7 @@ export default function TalentFeed() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [swipeMode, swipeCandidate, shortlistedIds, workVideoOpen])
+  }, [swipeOpen, swipeCandidate, shortlistedIds, workVideoOpen])
 
   function handleTouchStart(e) {
     const { clientX, clientY } = e.touches[0]
@@ -683,17 +733,17 @@ export default function TalentFeed() {
     else if (deltaX < -SWIPE_THRESHOLD) handleSwipeSkip()
   }
 
-  if (loading) return <ListPageSkeleton titleWidth={200} rows={6} cards />
+  if (loading || (recommendedRoleId && !picks && !picksError)) return <ListPageSkeleton titleWidth={200} rows={6} cards />
 
-  if (error) {
+  if (error || picksError) {
     return (
       <div className="section">
-        <p className="form-error">{error}</p>
+        <p className="form-error">{error || picksError}</p>
       </div>
     )
   }
 
-  if (swipeMode) {
+  if (swipeOpen) {
     return (
       // inert: with the pop-up open, Tab, Enter and Space can't reach the
       // buttons behind it.
@@ -730,7 +780,7 @@ export default function TalentFeed() {
                 You've screened every candidate matching your current filters.
               </p>
               <button type="button" className="btn btn-primary" onClick={closeSwipeMode} style={{ marginTop: 20 }}>
-                Back to feed
+                {recommendedRoleId ? 'Back to dashboard' : 'Back to feed'}
               </button>
             </div>
           ) : (

@@ -1,0 +1,411 @@
+// "Mellow picks": who to pick for a role, and what happens to each pick.
+// Used by api/admin.js (draft, approve) and api/recommendations.js (the
+// employer's side). Picks live in role_recommendations (migration 0102). A role
+// gets one batch, and nothing is sent without an approval on the admin page.
+
+import { unwrap } from './db.js'
+import { sendEmail } from './resend.js'
+import { renderEmailHtml, SITE_URL } from './email-template.js'
+import { escapeHtml } from './html.js'
+import { locationBoost } from './locations.js'
+import { calculateMatchScore } from '../../src/lib/matchScore.js'
+
+// The test: only these roles can have recommendations (Farmsent's Data Analyst).
+export const ALLOWED_ROLE_IDS = ['100a03cc-6256-4b0b-80d6-00a8336de0b7']
+
+const BATCH_SIZE = 10
+// Fewer solid matches than this and nothing is drafted or sent.
+const MIN_MATCHES = 5
+const RECENT_SIGN_IN_MS = 30 * 24 * 60 * 60 * 1000
+const PAGE = 1000
+
+const CANDIDATE_SELECT =
+  'id, user_id, username, full_name, job_title, headline, location, skills, availability, work_style, years_of_experience, created_at'
+
+// Words in a role title that say nothing about the kind of work.
+const IGNORED_TITLE_WORDS = new Set(['senior', 'junior', 'lead', 'head', 'intern', 'and', 'the', 'for'])
+const EARLY_TITLE = /\b(intern|internship|fresher|fresh graduate|trainee|student)\b/i
+
+// Supabase returns at most 1000 rows a request.
+async function fetchAll(query) {
+  const rows = []
+  for (let from = 0; ; from += PAGE) {
+    const page = unwrap(await query().range(from, from + PAGE - 1))
+    rows.push(...page)
+    if (page.length < PAGE) return rows
+  }
+}
+
+function words(text) {
+  return new Set(
+    String(text || '')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean),
+  )
+}
+
+function matchedSkills(candidate, role) {
+  const theirs = new Set((candidate.skills || []).map((s) => s.toLowerCase()))
+  return (role.required_skills || []).filter((s) => theirs.has(s.toLowerCase()))
+}
+
+// 2: more than a year's experience. 1: not said. 0: intern, student or fresher.
+function experienceBand(candidate) {
+  if (EARLY_TITLE.test(candidate.job_title || '') || candidate.years_of_experience === 'Less than 1 year') return 0
+  return candidate.years_of_experience ? 2 : 1
+}
+
+// The solid matches among `candidates`, best first. Solid means 3 or more of
+// the role's skills, or 2 or more and a related job title or headline.
+export function rankMatches(candidates, role, { workVideoIds = new Set(), recentUserIds = new Set() } = {}) {
+  const titleWords = [...words(role.title)].filter((w) => w.length > 2 && !IGNORED_TITLE_WORDS.has(w))
+
+  return candidates
+    .map((candidate) => {
+      const theirWords = words(`${candidate.job_title || ''} ${candidate.headline || ''}`)
+      return {
+        candidate,
+        title: titleWords.filter((w) => theirWords.has(w)).length,
+        skills: matchedSkills(candidate, role).length,
+        experience: experienceBand(candidate),
+        location: locationBoost(candidate.location, role),
+        video: workVideoIds.has(candidate.id) ? 1 : 0,
+        recent: recentUserIds.has(candidate.user_id) ? 1 : 0,
+      }
+    })
+    .filter((m) => m.skills >= 3 || (m.skills >= 2 && m.title > 0))
+    .sort(
+      (a, b) =>
+        b.title - a.title ||
+        b.skills - a.skills ||
+        b.experience - a.experience ||
+        b.location - a.location ||
+        b.video - a.video ||
+        b.recent - a.recent ||
+        String(b.candidate.created_at).localeCompare(String(a.candidate.created_at)) ||
+        String(a.candidate.id).localeCompare(String(b.candidate.id)),
+    )
+    .map((m) => m.candidate)
+}
+
+async function loadRole(supabase, roleId) {
+  if (!ALLOWED_ROLE_IDS.includes(roleId)) throw new Error('Recommendations are not switched on for this role.')
+  const role = unwrap(
+    await supabase
+      .from('roles')
+      .select('id, employer_id, title, required_skills, work_style, location, is_active')
+      .eq('id', roleId)
+      .maybeSingle(),
+  )
+  if (!role) throw new Error('That role no longer exists.')
+  return role
+}
+
+async function loadRows(supabase, roleId) {
+  return fetchAll(() =>
+    supabase
+      .from('role_recommendations')
+      .select('id, candidate_id, position, status, approved_at')
+      .eq('role_id', roleId)
+      .order('position'),
+  )
+}
+
+// Who can be recommended for a role right now. `open` is every live profile
+// that's open to employers, with a video, minus anyone who applied to this role
+// or was rejected by this company.
+async function loadPool(supabase, role) {
+  const [candidates, applications, shortlists] = await Promise.all([
+    fetchAll(() =>
+      supabase
+        .from('candidate_profiles')
+        .select(CANDIDATE_SELECT)
+        .eq('is_live', true)
+        .eq('is_open_to_opportunities', true)
+        .not('intro_video_url', 'is', null)
+        .neq('intro_video_url', '')
+        .or('availability.neq.Not available,availability.is.null')
+        .order('id'),
+    ),
+    fetchAll(() =>
+      supabase
+        .from('applications')
+        .select('candidate_id, role_id, status, roles!inner(employer_id)')
+        .eq('roles.employer_id', role.employer_id)
+        .order('id'),
+    ),
+    fetchAll(() => supabase.from('shortlists').select('candidate_id, status').eq('employer_id', role.employer_id).order('id')),
+  ])
+
+  const rejected = new Set([...applications, ...shortlists].filter((r) => r.status === 'rejected').map((r) => r.candidate_id))
+  const applied = new Set(applications.filter((a) => a.role_id === role.id).map((a) => a.candidate_id))
+  const shortlisted = new Set(shortlists.map((s) => s.candidate_id))
+  const open = candidates.filter((c) => !applied.has(c.id) && !rejected.has(c.id))
+  return { open, openIds: new Set(open.map((c) => c.id)), shortlisted }
+}
+
+// Approved picks the employer still has to decide on, in the order picked.
+function waitingRows(rows, pool) {
+  return rows.filter((r) => r.status === 'waiting' && pool.openIds.has(r.candidate_id) && !pool.shortlisted.has(r.candidate_id))
+}
+
+// Solid matches who haven't been picked for this role before.
+function unpicked(pool, rows) {
+  const picked = new Set(rows.map((r) => r.candidate_id))
+  return pool.open.filter((c) => !picked.has(c.id) && !pool.shortlisted.has(c.id))
+}
+
+async function workVideoIds(supabase) {
+  const videos = await fetchAll(() => supabase.from('candidate_videos').select('candidate_id').order('id'))
+  return new Set(videos.map((v) => v.candidate_id))
+}
+
+async function recentSignIns(supabase) {
+  const since = Date.now() - RECENT_SIGN_IN_MS
+  const recent = new Set()
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: PAGE })
+    if (error) throw new Error(error.message)
+    data.users.forEach((u) => {
+      if (Date.parse(u.last_sign_in_at) >= since) recent.add(u.id)
+    })
+    if (!data.nextPage || data.users.length === 0) return recent
+  }
+}
+
+async function nextBest(supabase, role, pool, rows) {
+  const [videos, recent] = await Promise.all([workVideoIds(supabase), recentSignIns(supabase)])
+  return rankMatches(unpicked(pool, rows), role, { workVideoIds: videos, recentUserIds: recent })
+}
+
+async function addToDraft(supabase, roleId, candidates, afterPosition) {
+  if (candidates.length === 0) return
+  unwrap(
+    await supabase.from('role_recommendations').insert(
+      candidates.map((c, i) => ({ role_id: roleId, candidate_id: c.id, position: afterPosition + i + 1 })),
+    ),
+  )
+}
+
+async function employerOwner(supabase, employerId) {
+  const employer = unwrap(await supabase.from('employer_profiles').select('user_id, company_name').eq('id', employerId).single())
+  const user = unwrap(await supabase.from('users').select('email').eq('id', employer.user_id).single())
+  return { email: user.email, companyName: employer.company_name }
+}
+
+export function renderRecommendationEmail(roleTitle, count) {
+  return {
+    subject: `${count} ${roleTitle} candidates for you`,
+    html: renderEmailHtml({
+      heading: 'Mellow picks',
+      bodyText: `We looked through our talent and picked ${count} people who fit your ${escapeHtml(roleTitle)} role. Watch their videos and shortlist the ones you like.`,
+      ctaLabel: 'See your candidates',
+      ctaUrl: `${SITE_URL}/employer/dashboard#mellow-picks`,
+      signOff: true,
+      illustration: 'Collaborate2.png',
+    }),
+  }
+}
+
+// ── Admin ────────────────────────────────────────────────────────────────────
+
+async function describeRole(supabase, roleId) {
+  const role = await loadRole(supabase, roleId)
+  const [owner, rows, pool, videos] = await Promise.all([
+    employerOwner(supabase, role.employer_id),
+    loadRows(supabase, role.id),
+    loadPool(supabase, role),
+    workVideoIds(supabase),
+  ])
+
+  const draft = rows.filter((r) => r.status === 'draft')
+  let people = []
+  if (draft.length > 0) {
+    people = unwrap(
+      await supabase
+        .from('candidate_profiles')
+        .select(CANDIDATE_SELECT)
+        .in('id', draft.map((r) => r.candidate_id)),
+    )
+  }
+  const personById = new Map(people.map((p) => [p.id, p]))
+
+  const approved = rows.filter((r) => r.approved_at && r.status !== 'removed')
+  let sent = null
+  if (approved.length > 0) {
+    sent = { approvedAt: approved[0].approved_at, total: approved.length, waiting: 0, shortlisted: 0, skipped: 0 }
+    approved.forEach((r) => {
+      if (r.status === 'skipped') sent.skipped += 1
+      else if (r.status === 'shortlisted' || pool.shortlisted.has(r.candidate_id)) sent.shortlisted += 1
+      else if (pool.openIds.has(r.candidate_id)) sent.waiting += 1
+    })
+  }
+
+  return {
+    roleId: role.id,
+    roleTitle: role.title,
+    companyName: owner.companyName,
+    recipient: owner.email,
+    roleIsOpen: role.is_active,
+    skillCount: (role.required_skills || []).length,
+    matchesLeft: rankMatches(unpicked(pool, rows), role).length,
+    minMatches: MIN_MATCHES,
+    draft: draft.map((row) => {
+      const c = personById.get(row.candidate_id)
+      return {
+        candidateId: row.candidate_id,
+        fullName: c?.full_name || null,
+        username: c?.username || row.candidate_id,
+        jobTitle: c?.job_title || null,
+        location: c?.location || null,
+        experience: c?.years_of_experience || null,
+        matchedSkills: c ? matchedSkills(c, role) : [],
+        score: c ? calculateMatchScore(c, role) : null,
+        hasWorkVideo: videos.has(row.candidate_id),
+        available: pool.openIds.has(row.candidate_id) && !pool.shortlisted.has(row.candidate_id),
+      }
+    }),
+    email: draft.length > 0 ? renderRecommendationEmail(role.title, draft.length) : null,
+    sent,
+  }
+}
+
+export async function adminRecommendations(supabase) {
+  const roles = []
+  for (const roleId of ALLOWED_ROLE_IDS) roles.push(await describeRole(supabase, roleId))
+  return { roles }
+}
+
+export async function draftRecommendations(supabase, roleId) {
+  const role = await loadRole(supabase, roleId)
+  if (!role.is_active) throw new Error('This role is not open.')
+  const [rows, pool] = await Promise.all([loadRows(supabase, role.id), loadPool(supabase, role)])
+  if (rows.some((r) => r.approved_at)) throw new Error('This role has already had its batch.')
+  if (rows.some((r) => r.status === 'draft')) throw new Error('There is already a draft for this role.')
+
+  const best = await nextBest(supabase, role, pool, rows)
+  if (best.length < MIN_MATCHES) {
+    throw new Error(`Only ${best.length} solid matches, so there is nothing to send. At least ${MIN_MATCHES} are needed.`)
+  }
+  await addToDraft(supabase, role.id, best.slice(0, BATCH_SIZE), 0)
+  return { success: true }
+}
+
+export async function removeFromDraft(supabase, roleId, candidateId) {
+  const role = await loadRole(supabase, roleId)
+  const removed = unwrap(
+    await supabase
+      .from('role_recommendations')
+      .update({ status: 'removed' })
+      .eq('role_id', role.id)
+      .eq('candidate_id', candidateId)
+      .eq('status', 'draft')
+      .select('id'),
+  )
+  if (removed.length === 0) throw new Error('That candidate is not in the draft.')
+
+  const [rows, pool] = await Promise.all([loadRows(supabase, role.id), loadPool(supabase, role)])
+  const best = await nextBest(supabase, role, pool, rows)
+  const lastPosition = rows.reduce((max, r) => Math.max(max, r.position), 0)
+  await addToDraft(supabase, role.id, best.slice(0, 1), lastPosition)
+  return { success: true }
+}
+
+// `candidateIds` is the list the admin was looking at, so what's approved is
+// what was seen.
+export async function approveRecommendations(supabase, roleId, candidateIds) {
+  const role = await loadRole(supabase, roleId)
+  if (!role.is_active) throw new Error('This role is not open.')
+  const [rows, pool] = await Promise.all([loadRows(supabase, role.id), loadPool(supabase, role)])
+  const draft = rows.filter((r) => r.status === 'draft')
+  if (draft.length === 0) throw new Error('There is no draft to approve.')
+
+  const seen = new Set(candidateIds || [])
+  if (seen.size !== draft.length || draft.some((r) => !seen.has(r.candidate_id))) {
+    throw new Error('The draft has changed. Check the list and approve again.')
+  }
+
+  const gone = draft.filter((r) => !pool.openIds.has(r.candidate_id) || pool.shortlisted.has(r.candidate_id))
+  if (gone.length > 0) {
+    unwrap(await supabase.from('role_recommendations').delete().in('id', gone.map((r) => r.id)))
+    const best = await nextBest(supabase, role, pool, rows)
+    const lastPosition = draft.reduce((max, r) => Math.max(max, r.position), 0)
+    await addToDraft(supabase, role.id, best.slice(0, gone.length), lastPosition)
+    throw new Error(`${gone.length} of these candidates can no longer be recommended and came off the list. Check it and approve again.`)
+  }
+  if (draft.length < MIN_MATCHES) throw new Error(`Fewer than ${MIN_MATCHES} candidates, so nothing was sent.`)
+
+  const owner = await employerOwner(supabase, role.employer_id)
+
+  // Claims the draft before sending, so a second click can't send it twice.
+  const claimed = unwrap(
+    await supabase
+      .from('role_recommendations')
+      .update({ status: 'waiting', approved_at: new Date().toISOString() })
+      .in('id', draft.map((r) => r.id))
+      .eq('status', 'draft')
+      .select('id'),
+  )
+  if (claimed.length === 0) throw new Error('This draft has already been approved.')
+
+  try {
+    const { subject, html } = renderRecommendationEmail(role.title, claimed.length)
+    // The account owner only, not the whole team.
+    const result = await sendEmail({ type: 'recommendations', to: owner.email, subject, html })
+    return { success: true, queued: Boolean(result.queued), recipient: owner.email }
+  } catch (err) {
+    // Neither sent nor saved for retry: back to a draft, so it can be approved again.
+    await supabase
+      .from('role_recommendations')
+      .update({ status: 'draft', approved_at: null })
+      .in('id', claimed.map((r) => r.id))
+    throw err
+  }
+}
+
+// ── Employer ─────────────────────────────────────────────────────────────────
+
+async function cardFor(supabase, role) {
+  const rows = await loadRows(supabase, role.id)
+  if (!rows.some((r) => r.status === 'waiting')) return null
+
+  const pool = await loadPool(supabase, role)
+  const waiting = waitingRows(rows, pool).map((r) => r.candidate_id)
+  return waiting.length > 0 ? { roleId: role.id, roleTitle: role.title, waiting } : null
+}
+
+// One card per switched-on, open role of this company with candidates still
+// waiting for a decision. Everyone else gets an empty list after one small query.
+export async function employerCards(supabase, employerId) {
+  const roles = unwrap(
+    await supabase
+      .from('roles')
+      .select('id, employer_id, title, required_skills, work_style, location')
+      .eq('employer_id', employerId)
+      .eq('is_active', true)
+      .in('id', ALLOWED_ROLE_IDS),
+  )
+  const cards = await Promise.all(roles.map((role) => cardFor(supabase, role)))
+  return cards.filter(Boolean)
+}
+
+async function ownedRole(supabase, employerId, roleId) {
+  const role = await loadRole(supabase, roleId)
+  if (role.employer_id !== employerId) throw new Error('That role does not belong to your company.')
+  return role
+}
+
+export async function decideRecommendation(supabase, employerId, roleId, candidateId, decision) {
+  if (decision !== 'shortlisted' && decision !== 'skipped') throw new Error('Unknown decision')
+  const role = await ownedRole(supabase, employerId, roleId)
+  unwrap(
+    await supabase
+      .from('role_recommendations')
+      .update({ status: decision, decided_at: new Date().toISOString() })
+      .eq('role_id', role.id)
+      .eq('candidate_id', candidateId)
+      .eq('status', 'waiting'),
+  )
+  return { success: true }
+}

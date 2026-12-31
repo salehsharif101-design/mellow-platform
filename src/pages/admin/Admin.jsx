@@ -12,9 +12,10 @@ import MeetingsTable from './MeetingsTable.jsx'
 import DeletedAccountsTable from './DeletedAccountsTable.jsx'
 import LiveCandidatesTable from './LiveCandidatesTable.jsx'
 import LiveEmployersTable from './LiveEmployersTable.jsx'
+import RecommendedTab from './RecommendedTab.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
 
-const TABS = ['Overview', 'Candidates', 'Employers', 'Roles', 'Applications', 'Messages', 'Activity', 'Hires', 'Meetings', 'Deleted accounts', 'Live candidates', 'Live employers']
+const TABS = ['Overview', 'Candidates', 'Employers', 'Roles', 'Applications', 'Messages', 'Activity', 'Hires', 'Meetings', 'Deleted accounts', 'Live candidates', 'Live employers', 'Mellow picks']
 
 export default function Admin() {
   const [authenticated, setAuthenticated] = useState(false)
@@ -300,6 +301,14 @@ export default function Admin() {
           (liveCandidates ? <LiveCandidatesTable data={liveCandidates} /> : <p>Loading…</p>)}
         {activeTab === 'Live employers' &&
           (liveEmployers ? <LiveEmployersTable data={liveEmployers} /> : <p>Loading…</p>)}
+        {activeTab === 'Mellow picks' && (
+          <RecommendedTab
+            onSessionExpired={(message) => {
+              handleLogOut()
+              setAuthError(message)
+            }}
+          />
+        )}
       </div>
     </div>
   )

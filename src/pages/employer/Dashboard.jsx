@@ -8,6 +8,7 @@ import { getCachedDashboard, setCachedDashboard, cacheStamp } from '../../lib/da
 import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
 import ShareButton from '../../components/ShareButton.jsx'
 import DashboardSkeleton from '../../components/DashboardSkeleton.jsx'
+import RecommendedCards from '../../components/RecommendedCards.jsx'
 
 // Matches NotificationContext's poll interval so the pipeline cards' New
 // counts stay current even if the employer leaves this tab open while
@@ -674,6 +675,7 @@ export default function EmployerDashboard() {
             Invite teammates to help manage your account.
           </p>
         </Link>
+        <RecommendedCards />
       </div>
 
       <div style={{ marginTop: 36 }}>

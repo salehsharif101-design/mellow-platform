@@ -13,6 +13,7 @@ import QRCode from 'qrcode'
 import { generateSecret, generateURI } from 'otplib'
 import { deleteUserStorageFiles } from './_lib/storageCleanup.js'
 import { snapshotAccount, recordDeletedAccount } from './_lib/deletedAccounts.js'
+import { adminRecommendations, draftRecommendations, removeFromDraft, approveRecommendations } from './_lib/recommendations.js'
 import {
   SESSION_TTL_MS,
   PENDING_TTL_MS,
@@ -747,6 +748,18 @@ export default async function handler(req, res) {
         break
       case 'delete-user':
         result = await deleteUser(supabase, body.userId)
+        break
+      case 'recommendations':
+        result = await adminRecommendations(supabase)
+        break
+      case 'draft-recommendations':
+        result = await draftRecommendations(supabase, body.roleId)
+        break
+      case 'remove-recommendation':
+        result = await removeFromDraft(supabase, body.roleId, body.candidateId)
+        break
+      case 'approve-recommendations':
+        result = await approveRecommendations(supabase, body.roleId, body.candidateIds)
         break
       default:
         res.statusCode = 400
