@@ -114,28 +114,36 @@ async function loadRows(supabase, roleId) {
 
 // Who can be recommended for a role right now. `open` is every live profile
 // that's open to employers, with a video, minus anyone who applied to this role
-// or was rejected by this company.
-async function loadPool(supabase, role) {
+// or was rejected by this company. With `onlyIds`, only those candidates are
+// looked up, which is all the employer's card needs.
+async function loadPool(supabase, role, onlyIds) {
+  const only = (query, column) => (onlyIds ? query.in(column, onlyIds) : query)
   const [candidates, applications, shortlists] = await Promise.all([
     fetchAll(() =>
-      supabase
-        .from('candidate_profiles')
-        .select(CANDIDATE_SELECT)
-        .eq('is_live', true)
-        .eq('is_open_to_opportunities', true)
-        .not('intro_video_url', 'is', null)
-        .neq('intro_video_url', '')
-        .or('availability.neq.Not available,availability.is.null')
-        .order('id'),
+      only(
+        supabase
+          .from('candidate_profiles')
+          .select(CANDIDATE_SELECT)
+          .eq('is_live', true)
+          .eq('is_open_to_opportunities', true)
+          .not('intro_video_url', 'is', null)
+          .neq('intro_video_url', '')
+          .or('availability.neq.Not available,availability.is.null'),
+        'id',
+      ).order('id'),
     ),
     fetchAll(() =>
-      supabase
-        .from('applications')
-        .select('candidate_id, role_id, status, roles!inner(employer_id)')
-        .eq('roles.employer_id', role.employer_id)
-        .order('id'),
+      only(
+        supabase
+          .from('applications')
+          .select('candidate_id, role_id, status, roles!inner(employer_id)')
+          .eq('roles.employer_id', role.employer_id),
+        'candidate_id',
+      ).order('id'),
     ),
-    fetchAll(() => supabase.from('shortlists').select('candidate_id, status').eq('employer_id', role.employer_id).order('id')),
+    fetchAll(() =>
+      only(supabase.from('shortlists').select('candidate_id, status').eq('employer_id', role.employer_id), 'candidate_id').order('id'),
+    ),
   ])
 
   const rejected = new Set([...applications, ...shortlists].filter((r) => r.status === 'rejected').map((r) => r.candidate_id))
@@ -194,14 +202,14 @@ async function employerOwner(supabase, employerId) {
   return { email: user.email, companyName: employer.company_name }
 }
 
-export function renderRecommendationEmail(roleTitle, count) {
+export function renderRecommendationEmail(roleId, roleTitle, count) {
   return {
     subject: `${count} ${roleTitle} candidates for you`,
     html: renderEmailHtml({
       heading: 'Mellow picks',
       bodyText: `We looked through our talent and picked ${count} people who fit your ${escapeHtml(roleTitle)} role. Watch their videos and shortlist the ones you like.`,
       ctaLabel: 'See your candidates',
-      ctaUrl: `${SITE_URL}/employer/dashboard#mellow-picks`,
+      ctaUrl: `${SITE_URL}/employer/talent?recommended=${roleId}`,
       signOff: true,
       illustration: 'Collaborate2.png',
     }),
@@ -266,7 +274,7 @@ async function describeRole(supabase, roleId) {
         available: pool.openIds.has(row.candidate_id) && !pool.shortlisted.has(row.candidate_id),
       }
     }),
-    email: draft.length > 0 ? renderRecommendationEmail(role.title, draft.length) : null,
+    email: draft.length > 0 ? renderRecommendationEmail(role.id, role.title, draft.length) : null,
     sent,
   }
 }
@@ -350,7 +358,7 @@ export async function approveRecommendations(supabase, roleId, candidateIds) {
   if (claimed.length === 0) throw new Error('This draft has already been approved.')
 
   try {
-    const { subject, html } = renderRecommendationEmail(role.title, claimed.length)
+    const { subject, html } = renderRecommendationEmail(role.id, role.title, claimed.length)
     // The account owner only, not the whole team.
     const result = await sendEmail({ type: 'recommendations', to: owner.email, subject, html })
     return { success: true, queued: Boolean(result.queued), recipient: owner.email }
@@ -364,13 +372,28 @@ export async function approveRecommendations(supabase, roleId, candidateIds) {
   }
 }
 
+// The approved batch's email again, to the same person. The picks and what the
+// employer has decided are left as they are.
+export async function resendRecommendations(supabase, roleId) {
+  const role = await loadRole(supabase, roleId)
+  const rows = await loadRows(supabase, role.id)
+  const sent = rows.filter((r) => r.approved_at && r.status !== 'removed')
+  if (sent.length === 0) throw new Error('There is no approved batch to re-send.')
+
+  const owner = await employerOwner(supabase, role.employer_id)
+  const { subject, html } = renderRecommendationEmail(role.id, role.title, sent.length)
+  const result = await sendEmail({ type: 'recommendations', to: owner.email, subject, html })
+  return { success: true, queued: Boolean(result.queued), recipient: owner.email }
+}
+
 // ── Employer ─────────────────────────────────────────────────────────────────
 
 async function cardFor(supabase, role) {
   const rows = await loadRows(supabase, role.id)
-  if (!rows.some((r) => r.status === 'waiting')) return null
+  const undecided = rows.filter((r) => r.status === 'waiting').map((r) => r.candidate_id)
+  if (undecided.length === 0) return null
 
-  const pool = await loadPool(supabase, role)
+  const pool = await loadPool(supabase, role, undecided)
   const waiting = waitingRows(rows, pool).map((r) => r.candidate_id)
   return waiting.length > 0 ? { roleId: role.id, roleTitle: role.title, waiting } : null
 }

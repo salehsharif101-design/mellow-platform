@@ -1,21 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { callRecommendations } from '../lib/recommendations.js'
 
 const ANCHOR = 'mellow-picks'
 
 // The "Mellow picks" dashboard card. It shows only while there are candidates
-// waiting for a decision; otherwise, and if the request fails, nothing shows.
-export default function RecommendedCards() {
-  const [cards, setCards] = useState([])
-
-  useEffect(() => {
-    callRecommendations('cards')
-      .then((data) => setCards(data.cards))
-      .catch(() => {})
-  }, [])
-
-  // The email links to the card, which appears after the page has loaded.
+// waiting for a decision. The dashboard fetches `cards` itself, so the request
+// runs while the rest of the page loads.
+export default function RecommendedCards({ cards }) {
+  // Emails sent before the button opened the quick screen link to the card.
   const hasCards = cards.length > 0
   useEffect(() => {
     if (hasCards && window.location.hash === `#${ANCHOR}`) {

@@ -11,10 +11,12 @@ import ResendConfirmationButton from '../../components/ResendConfirmationButton.
 import WrongAccountNotice from '../../components/WrongAccountNotice.jsx'
 import PageLoading from '../../components/PageLoading.jsx'
 import PasswordInput from '../../components/PasswordInput.jsx'
+import { picksReturnPath } from '../../lib/picksReturn.js'
 
 export default function Login() {
   const [searchParams] = useSearchParams()
   const type = searchParams.get('type') === 'employer' ? 'employer' : 'candidate'
+  const next = picksReturnPath(searchParams.get('next'))
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -27,7 +29,7 @@ export default function Login() {
   // The confirmation-link flow below has its own "already logged in" bounce
   // (it needs to send a just-confirmed employer to onboarding, not just the
   // dashboard) — skipped here so the two don't race each other.
-  const checkingSession = useRedirectIfAuthenticated(confirmedParam)
+  const checkingSession = useRedirectIfAuthenticated(confirmedParam, next)
   // The shared header shows the fully authenticated nav (dashboard, messages,
   // account menu) whenever AuthContext's session is truthy, with no idea it's
   // rendering on the login page — e.g. someone with an existing session in
@@ -331,7 +333,7 @@ export default function Login() {
         return
       }
 
-      navigate(row?.user_type === 'employer' ? '/employer/dashboard' : '/dashboard')
+      navigate(row?.user_type === 'employer' ? next || '/employer/dashboard' : '/dashboard')
     } catch (err) {
       setError(err.message)
       // Supabase's message for this case is literally "Email not confirmed" —

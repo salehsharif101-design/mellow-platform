@@ -11,7 +11,7 @@ function formatDate(value) {
 
 // "Mellow picks": draft the picks for a role, check them and the email, and
 // approve. Nothing reaches the employer before "Approve and send". A role gets
-// one batch.
+// one batch, whose email can be sent again.
 export default function RecommendedTab({ onSessionExpired }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -19,6 +19,8 @@ export default function RecommendedTab({ onSessionExpired }) {
   const [busy, setBusy] = useState(false)
   // The role whose draft is waiting for "yes, send it".
   const [confirming, setConfirming] = useState(null)
+  // The role whose email is waiting for "yes, send it again".
+  const [resending, setResending] = useState(null)
 
   async function load() {
     try {
@@ -63,6 +65,15 @@ export default function RecommendedTab({ onSessionExpired }) {
     )
   }
 
+  function resend(role) {
+    setResending(null)
+    run('resend-recommendations', { roleId: role.roleId }, (result) =>
+      result.queued
+        ? 'Resend refused the email, so it is saved and will be retried at 01:00 UTC.'
+        : `Emailed again to ${result.recipient}.`,
+    )
+  }
+
   if (!data) return error ? <p className="form-error">{error}</p> : <p>Loading…</p>
 
   return (
@@ -85,6 +96,11 @@ export default function RecommendedTab({ onSessionExpired }) {
               Approved {formatDate(role.sent.approvedAt)}: {role.sent.total} sent · {role.sent.waiting} waiting · {role.sent.shortlisted}{' '}
               shortlisted · {role.sent.skipped} skipped
             </div>
+          )}
+          {role.sent && (
+            <button type="button" className="btn btn-ghost" style={{ marginTop: 12 }} disabled={busy} onClick={() => setResending(role)}>
+              {busy ? 'Working…' : 'Re-send email'}
+            </button>
           )}
 
           {role.sent ? null : role.draft.length === 0 ? (
@@ -186,6 +202,24 @@ export default function RecommendedTab({ onSessionExpired }) {
             </button>
             <button type="button" className="btn btn-primary" onClick={() => approve(confirming)}>
               Approve and send
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {resending && (
+        <Modal title="Re-send email?" onClose={() => setResending(null)} width={400}>
+          <p style={muted}>
+            {resending.recipient} gets the same email again. {resending.sent.waiting} of {resending.sent.total} candidates are still waiting for a
+            decision.
+            {resending.roleIsOpen && resending.sent.waiting > 0 ? '' : ' Its button will open the dashboard.'}
+          </p>
+          <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
+            <button type="button" className="btn btn-ghost" onClick={() => setResending(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => resend(resending)}>
+              Re-send email
             </button>
           </div>
         </Modal>

@@ -8,7 +8,7 @@ import { supabase } from './supabase.js'
 // storage before we know either way. `checking` starts true so the caller
 // can render nothing until it resolves to false (confirmed no session) or a
 // redirect has already been kicked off.
-export function useRedirectIfAuthenticated(skip = false) {
+export function useRedirectIfAuthenticated(skip = false, employerPath = null) {
   const [checking, setChecking] = useState(!skip)
   const navigate = useNavigate()
 
@@ -28,7 +28,7 @@ export function useRedirectIfAuthenticated(skip = false) {
       // to unmount as the route changes, and flipping it to false first
       // would render the form for one frame before that navigation
       // actually takes effect.
-      navigate(row?.user_type === 'employer' ? '/employer/dashboard' : '/dashboard', { replace: true })
+      navigate(row?.user_type === 'employer' ? employerPath || '/employer/dashboard' : '/dashboard', { replace: true })
     })()
     return () => {
       cancelled = true

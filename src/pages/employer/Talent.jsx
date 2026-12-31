@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employerAccess.js'
@@ -732,6 +732,10 @@ export default function TalentFeed() {
     if (deltaX > SWIPE_THRESHOLD) handleSwipeShortlist()
     else if (deltaX < -SWIPE_THRESHOLD) handleSwipeSkip()
   }
+
+  // Nothing left to review, or the role is paused or closed. `picks` is read
+  // once, so finishing a review still ends on the screen below.
+  if (recommendedRoleId && picks?.length === 0) return <Navigate to="/employer/dashboard" replace />
 
   if (loading || (recommendedRoleId && !picks && !picksError)) return <ListPageSkeleton titleWidth={200} rows={6} cards />
 

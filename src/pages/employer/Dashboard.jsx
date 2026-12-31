@@ -9,6 +9,7 @@ import { resolveEmployerId, getEmployerMessageUserIds } from '../../lib/employer
 import ShareButton from '../../components/ShareButton.jsx'
 import DashboardSkeleton from '../../components/DashboardSkeleton.jsx'
 import RecommendedCards from '../../components/RecommendedCards.jsx'
+import { useRecommendationCards } from '../../lib/recommendations.js'
 
 // Matches NotificationContext's poll interval so the pipeline cards' New
 // counts stay current even if the employer leaves this tab open while
@@ -43,6 +44,7 @@ export default function EmployerDashboard() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { newApplications, clearApplicationsBadge } = useNotifications()
+  const recommendationCards = useRecommendationCards()
   const clearApplicationsBadgeRef = useRef(clearApplicationsBadge)
   clearApplicationsBadgeRef.current = clearApplicationsBadge
 
@@ -675,7 +677,7 @@ export default function EmployerDashboard() {
             Invite teammates to help manage your account.
           </p>
         </Link>
-        <RecommendedCards />
+        <RecommendedCards cards={recommendationCards} />
       </div>
 
       <div style={{ marginTop: 36 }}>
