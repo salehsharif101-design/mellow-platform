@@ -4,13 +4,9 @@
 // authoritative data itself via the service role client rather than trusting
 // client-supplied email content.
 //
-// Requires a valid Supabase session bearer token (same pattern as
-// api/team-remove.js and the accept branch of api/team-invite.js) — this
-// only proves the request came from some signed-in Mellow user, not that
-// they're specifically entitled to trigger the requested action, but it
-// closes the endpoint off from the open internet, which is all every other
-// call site (all of them fired right after that same user's own write
-// succeeds) needs.
+// Requires a valid Supabase session bearer token, and then checks that this
+// user is entitled to ask for this email about this record, and that it hasn't
+// already gone out (see _lib/email-guard.js).
 
 import { createClient } from '@supabase/supabase-js'
 import { sendEmail } from './_lib/resend.js'
@@ -20,6 +16,7 @@ import { escapeHtml } from './_lib/html.js'
 import { sendLiveWelcomeEmail, renderEmployerWelcomeEmail } from './_lib/welcomeEmail.js'
 import { firstNameOf } from './_lib/profileLinkEmails.js'
 import { alertPicksWaiting } from './_lib/picks-alert.js'
+import { checkEmailRequest, claimSend } from './_lib/email-guard.js'
 // Pure functions only (no supabase import, no env var reads) — safe to
 // import here unlike src/lib/employerAccess.js (see getCandidateContact's
 // own comment in db.js for why that one specifically can't be).
@@ -654,49 +651,73 @@ export default async function handler(req, res) {
   const { action } = body
   const supabase = getServiceClient()
 
+  let release = null
   try {
-    switch (action) {
-      case 'candidate-welcome':
-        await sendCandidateWelcome(supabase, body.candidateId)
-        break
-      case 'employer-welcome':
-        await sendEmployerWelcome(supabase, body.userId)
-        break
-      case 'role-live-notification':
-        try {
-          await sendRoleLiveNotification(supabase, body.roleId)
-        } finally {
-          await alertPicksWaiting(supabase, body.roleId, userData.user.id)
-        }
-        break
-      case 'message-notification':
-        await sendMessageNotification(supabase, body.messageId)
-        break
-      case 'application-notification':
-        await sendApplicationNotification(supabase, body.applicationId)
-        break
-      case 'shortlist-notification':
-        await sendShortlistNotification(supabase, body.shortlistId)
-        break
-      case 'team-invite':
-        await sendTeamInvite(supabase, body.teamMemberId)
-        break
-      case 'rejection-notification':
-        await sendRejectionNotification(supabase, body.applicationId)
-        break
-      case 'custom-stage-notification':
-        await sendCustomStageNotification(supabase, body.applicationId)
-        break
-      case 'question-asked':
-        await sendQuestionAskedNotification(supabase, body.questionId)
-        break
-      case 'role-status-changed':
-        await sendRoleStatusChangeNotification(supabase, body.roleId)
-        break
-      default:
-        res.statusCode = 400
-        res.end(JSON.stringify({ error: `Unknown action: ${action}` }))
+    const { refused, claim } = await checkEmailRequest(supabase, action, body, userData.user.id)
+    if (refused) {
+      console.warn(`[email] refused ${action}: ${refused} (user ${userData.user.id})`)
+      res.statusCode = 403
+      res.end(JSON.stringify({ error: 'Not allowed' }))
+      return
+    }
+    if (claim) {
+      release = await claimSend(supabase, action, claim)
+      if (!release) {
+        console.log(`[email] skipped ${action}: already sent`)
+        res.statusCode = 200
+        res.end(JSON.stringify({ success: true, skipped: true }))
         return
+      }
+    }
+
+    try {
+      switch (action) {
+        case 'candidate-welcome':
+          await sendCandidateWelcome(supabase, body.candidateId)
+          break
+        case 'employer-welcome':
+          await sendEmployerWelcome(supabase, body.userId)
+          break
+        case 'role-live-notification':
+          try {
+            await sendRoleLiveNotification(supabase, body.roleId)
+          } finally {
+            await alertPicksWaiting(supabase, body.roleId, userData.user.id)
+          }
+          break
+        case 'message-notification':
+          await sendMessageNotification(supabase, body.messageId)
+          break
+        case 'application-notification':
+          await sendApplicationNotification(supabase, body.applicationId)
+          break
+        case 'shortlist-notification':
+          await sendShortlistNotification(supabase, body.shortlistId)
+          break
+        case 'team-invite':
+          await sendTeamInvite(supabase, body.teamMemberId)
+          break
+        case 'rejection-notification':
+          await sendRejectionNotification(supabase, body.applicationId)
+          break
+        case 'custom-stage-notification':
+          await sendCustomStageNotification(supabase, body.applicationId)
+          break
+        case 'question-asked':
+          await sendQuestionAskedNotification(supabase, body.questionId)
+          break
+        case 'role-status-changed':
+          await sendRoleStatusChangeNotification(supabase, body.roleId)
+          break
+        default:
+          res.statusCode = 400
+          res.end(JSON.stringify({ error: `Unknown action: ${action}` }))
+          return
+      }
+    } catch (err) {
+      // Nothing went out, so it can be asked for again.
+      if (release) await release()
+      throw err
     }
     res.statusCode = 200
     res.end(JSON.stringify({ success: true }))
