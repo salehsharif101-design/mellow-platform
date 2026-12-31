@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { resolveEmployerId } from '../../lib/employerAccess.js'
@@ -174,6 +174,10 @@ function SkillFilter({ skills, activeSkills, onToggle }) {
 
 export default function RoleApplicants() {
   const { roleId } = useParams()
+  // Set by the dashboard's note links, to the candidate the note is about.
+  const [searchParams] = useSearchParams()
+  const noteCandidateId = searchParams.get('candidate')
+  const openedNotesRef = useRef(null)
   const { user } = useAuth()
 
   const [role, setRole] = useState(null)
@@ -328,6 +332,17 @@ export default function RoleApplicants() {
 
     load()
   }, [user, roleId])
+
+  // Once the pipeline is in, opens that candidate's notes and brings their card
+  // into view. Only once, so closing the notes or scrolling away sticks.
+  useEffect(() => {
+    if (loading || !noteCandidateId || openedNotesRef.current === noteCandidateId) return
+    const application = applications.find((a) => a.candidate_profiles?.id === noteCandidateId)
+    if (!application) return
+    openedNotesRef.current = noteCandidateId
+    setNotesOpenIds((prev) => new Set(prev).add(application.id))
+    requestAnimationFrame(() => document.getElementById(`applicant-${application.id}`)?.scrollIntoView())
+  }, [loading, noteCandidateId, applications])
 
   const allSkills = useMemo(() => {
     // One chip per skill ignoring case, labelled with the first spelling seen.
@@ -726,8 +741,9 @@ export default function RoleApplicants() {
                 return (
                   <div
                     key={a.id}
+                    id={`applicant-${a.id}`}
                     className="card"
-                    style={{ padding: 20, position: 'relative' }}
+                    style={{ padding: 20, position: 'relative', scrollMarginTop: 16 }}
                   >
                     <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
                       <Link

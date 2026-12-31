@@ -198,7 +198,7 @@ export default function EmployerDashboard() {
         // viewer's own actions (they already know what they just did).
         supabase
           .from('candidate_activity_log')
-          .select('id, candidate_id, event_type, detail, created_at, actor_user_id, candidate_profiles(username, full_name)')
+          .select('id, candidate_id, role_id, event_type, detail, created_at, actor_user_id, candidate_profiles(username, full_name)')
           .eq('employer_id', employerId)
           .in('event_type', ['shortlisted', 'note_added', 'status_changed'])
           .gt('created_at', sinceIso)
@@ -392,7 +392,15 @@ export default function EmployerDashboard() {
         } else {
           text = `${candidateName}'s status was changed to ${e.detail || 'a new stage'}${actorLabel ? ` by ${actorLabel}` : ''}`
         }
-        items.push({ id: `activity-${e.id}`, text, link: profileLink, timestamp: e.created_at })
+        // A note opens on the candidate's card in the pipeline of the role it
+        // was written for. Without that card (no role, role deleted, or no
+        // longer an applicant to it) it opens the profile, like the rest.
+        const hasPipelineCard =
+          e.event_type === 'note_added' &&
+          myRoles.some((r) => r.id === e.role_id) &&
+          apps.some((a) => a.role_id === e.role_id && a.candidate_profiles?.id === e.candidate_id)
+        const link = hasPipelineCard ? `/employer/roles/${e.role_id}/applicants?candidate=${e.candidate_id}` : profileLink
+        items.push({ id: `activity-${e.id}`, text, link, timestamp: e.created_at })
       })
 
       ;(answeredQuestionsResult.data || []).forEach((q) => {
