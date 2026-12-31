@@ -12,7 +12,7 @@ import { locationBoost } from './locations.js'
 import { calculateMatchScore } from '../../src/lib/matchScore.js'
 
 const BATCH_SIZE = 10
-// Fewer solid matches than this and nothing is drafted or sent.
+// Fewer matches than this and nothing is drafted or sent.
 const MIN_MATCHES = 5
 const RECENT_SIGN_IN_MS = 30 * 24 * 60 * 60 * 1000
 const PAGE = 1000
@@ -20,8 +20,13 @@ const PAGE = 1000
 const CANDIDATE_SELECT =
   'id, user_id, username, full_name, job_title, headline, location, skills, availability, work_style, years_of_experience, created_at'
 
-// Words in a role title that say nothing about the kind of work.
-const IGNORED_TITLE_WORDS = new Set(['senior', 'junior', 'lead', 'head', 'intern', 'and', 'the', 'for'])
+// Words in a role title that say nothing about the kind of work: seniority, job
+// level and filler, so that any "manager" isn't a related title for every
+// manager role.
+const IGNORED_TITLE_WORDS = new Set([
+  'senior', 'junior', 'lead', 'head', 'intern', 'and', 'the', 'for',
+  'manager', 'director', 'officer', 'executive', 'specialist', 'associate', 'coordinator', 'assistant', 'creator', 'media',
+])
 const EARLY_TITLE = /\b(intern|internship|fresher|fresh graduate|trainee|student)\b/i
 
 // Supabase returns at most 1000 rows a request.
@@ -54,12 +59,14 @@ function experienceBand(candidate) {
   return candidate.years_of_experience ? 2 : 1
 }
 
-// The solid matches among `candidates`, best first. Solid means 3 or more of
-// the role's skills, or 2 or more and a related job title or headline.
-export function rankMatches(candidates, role, { workVideoIds = new Set(), recentUserIds = new Set() } = {}) {
+// The matches among `candidates`, the solid ones first and each group best
+// first. Solid means 3 or more of the role's skills, or 2 or more and a related
+// job title or headline. A role with too few solid matches also takes people
+// with a related title and 1 of its skills (`loosen` forces that on or off).
+export function rankMatches(candidates, role, { workVideoIds = new Set(), recentUserIds = new Set(), loosen } = {}) {
   const titleWords = [...words(role.title)].filter((w) => w.length > 2 && !IGNORED_TITLE_WORDS.has(w))
 
-  return candidates
+  const scored = candidates
     .map((candidate) => {
       const theirWords = words(`${candidate.job_title || ''} ${candidate.headline || ''}`)
       return {
@@ -72,20 +79,27 @@ export function rankMatches(candidates, role, { workVideoIds = new Set(), recent
         recent: recentUserIds.has(candidate.user_id) ? 1 : 0,
       }
     })
-    .filter((m) => m.skills >= 3 || (m.skills >= 2 && m.title > 0))
-    .sort(
-      (a, b) =>
-        b.title - a.title ||
-        b.skills - a.skills ||
-        b.experience - a.experience ||
-        b.location - a.location ||
-        b.video - a.video ||
-        b.recent - a.recent ||
-        String(b.candidate.created_at).localeCompare(String(a.candidate.created_at)) ||
-        String(a.candidate.id).localeCompare(String(b.candidate.id)),
-    )
-    .map((m) => m.candidate)
+  const bestFirst = (a, b) =>
+    b.title - a.title ||
+    b.skills - a.skills ||
+    b.experience - a.experience ||
+    b.location - a.location ||
+    b.video - a.video ||
+    b.recent - a.recent ||
+    String(b.candidate.created_at).localeCompare(String(a.candidate.created_at)) ||
+    String(a.candidate.id).localeCompare(String(b.candidate.id))
+  const isSolid = (m) => m.skills >= 3 || (m.skills >= 2 && m.title > 0)
+
+  const solid = scored.filter(isSolid).sort(bestFirst)
+  const looser =
+    (loosen ?? solid.length < MIN_MATCHES)
+      ? scored.filter((m) => !isSolid(m) && m.title > 0 && m.skills > 0).sort(bestFirst)
+      : []
+  return [...solid, ...looser].map((m) => m.candidate)
 }
+
+// The solid ones only.
+const solidMatches = (candidates, role) => rankMatches(candidates, role, { loosen: false })
 
 async function loadRole(supabase, roleId) {
   const role = unwrap(
@@ -179,6 +193,17 @@ function unpicked(pool, roleId, companyRows) {
   return pool.open.filter((c) => !picked.has(c.id) && !pool.shortlisted.has(c.id))
 }
 
+// Matches still free to pick for a role. Whether the role is short of solid
+// matches is judged counting the ones it has already picked, so that taking
+// someone out of a full draft doesn't bring in weaker people.
+function matchesFor(pool, role, companyRows, signals) {
+  const free = unpicked(pool, role.id, companyRows)
+  const own = new Set(companyRows.filter((r) => r.role_id === role.id).map((r) => r.candidate_id))
+  const loosen = solidMatches([...free, ...pool.open.filter((c) => own.has(c.id))], role).length < MIN_MATCHES
+  const matches = rankMatches(free, role, { ...signals, loosen })
+  return { matches, looser: matches.length - solidMatches(free, role).length }
+}
+
 async function workVideoIds(supabase) {
   const videos = await fetchAll(() => supabase.from('candidate_videos').select('candidate_id').order('id'))
   return new Set(videos.map((v) => v.candidate_id))
@@ -203,7 +228,7 @@ async function nextBest(supabase, role, pool) {
     workVideoIds(supabase),
     recentSignIns(supabase),
   ])
-  return rankMatches(unpicked(pool, role.id, companyRows), role, { workVideoIds: videos, recentUserIds: recent })
+  return matchesFor(pool, role, companyRows, { workVideoIds: videos, recentUserIds: recent }).matches
 }
 
 async function addToDraft(supabase, roleId, candidates, afterPosition) {
@@ -258,6 +283,8 @@ async function describeRole(supabase, roleId) {
     )
   }
   const personById = new Map(people.map((p) => [p.id, p]))
+  const solidIds = new Set(solidMatches(people, role).map((p) => p.id))
+  const left = matchesFor(pool, role, companyRows)
 
   const approved = rows.filter((r) => r.approved_at && r.status !== 'removed')
   let sent = null
@@ -277,7 +304,8 @@ async function describeRole(supabase, roleId) {
     recipient: owner.email,
     roleIsOpen: role.is_active,
     skillCount: (role.required_skills || []).length,
-    matchesLeft: rankMatches(unpicked(pool, role.id, companyRows), role).length,
+    matchesLeft: left.matches.length,
+    looserLeft: left.looser,
     minMatches: MIN_MATCHES,
     draft: draft.map((row) => {
       const c = personById.get(row.candidate_id)
@@ -289,6 +317,7 @@ async function describeRole(supabase, roleId) {
         location: c?.location || null,
         experience: c?.years_of_experience || null,
         matchedSkills: c ? matchedSkills(c, role) : [],
+        looser: Boolean(c) && !solidIds.has(c.id),
         score: c ? calculateMatchScore(c, role) : null,
         hasWorkVideo: videos.has(row.candidate_id),
         available: pool.openIds.has(row.candidate_id) && !pool.shortlisted.has(row.candidate_id),
@@ -363,12 +392,14 @@ export async function adminRecommendations(supabase) {
       )
       const companyRows = picks.filter((r) => r.roles.employer_id === role.employer_id)
       const own = picks.filter((r) => r.role_id === role.id)
+      const left = matchesFor(pool, role, companyRows)
       return {
         roleId: role.id,
         roleTitle: role.title,
         companyName: companyNames.get(role.employer_id) || 'Unnamed company',
         roleIsOpen: role.is_active,
-        matches: rankMatches(unpicked(pool, role.id, companyRows), role).length,
+        matches: left.matches.length,
+        looser: left.looser,
         state: own.some((r) => r.approved_at) ? 'sent' : own.some((r) => r.status === 'draft') ? 'draft' : 'none',
         waiting: isWaiting(role, picks),
       }
@@ -385,7 +416,7 @@ export async function draftRecommendations(supabase, roleId) {
 
   const best = await nextBest(supabase, role, pool)
   if (best.length < MIN_MATCHES) {
-    throw new Error(`Only ${best.length} solid matches, so there is nothing to send. At least ${MIN_MATCHES} are needed.`)
+    throw new Error(`Only ${best.length} matches, so there is nothing to send. At least ${MIN_MATCHES} are needed.`)
   }
   await addToDraft(supabase, role.id, best.slice(0, BATCH_SIZE), 0)
   return { success: true }

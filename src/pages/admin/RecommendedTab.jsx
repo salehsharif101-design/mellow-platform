@@ -18,7 +18,8 @@ function RoleRow({ role, minMatches, onOpen }) {
           {role.companyName}: {role.roleTitle}
         </p>
         <p style={muted}>
-          {role.matches} solid {role.matches === 1 ? 'match' : 'matches'}
+          {role.matches} {role.matches === 1 ? 'match' : 'matches'}
+          {role.looser > 0 ? ` (${role.looser} by job title and one skill)` : ''}
           {role.state === 'none' && role.matches < minMatches ? ` · ${minMatches} needed to send` : ''}
           {state ? ` · ${state}` : ''}
           {role.roleIsOpen ? '' : ' · role is not open'}
@@ -170,7 +171,8 @@ export default function RecommendedTab({ onSessionExpired, onWaitingChange }) {
             {role.companyName}: {role.roleTitle}
           </h2>
           <p style={{ ...muted, marginTop: 4 }}>
-            Email goes to {role.recipient} · {role.matchesLeft} solid matches not yet picked
+            Email goes to {role.recipient} · {role.matchesLeft} matches not yet picked
+            {role.looserLeft > 0 ? ` (${role.looserLeft} by job title and one skill)` : ''}
             {role.roleIsOpen ? '' : ' · role is not open'}
           </p>
 
@@ -226,6 +228,7 @@ export default function RecommendedTab({ onSessionExpired, onWaitingChange }) {
                           {c.matchedSkills.join(', ')}
                           <p style={muted}>
                             {c.matchedSkills.length} of {role.skillCount}
+                            {c.looser ? ' · looser match' : ''}
                           </p>
                         </td>
                         <td style={cell}>{c.score === null ? '—' : `${c.score}%`}</td>
