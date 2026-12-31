@@ -248,6 +248,11 @@ export default function Shortlist() {
                     {c.current_company ? `${c.job_title} at ${c.current_company}` : c.job_title}
                   </p>
                   <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                    {entry.roles?.title && (
+                      <span className="tag" style={{ fontSize: 11, padding: '2px 8px', display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {entry.roles.title}
+                      </span>
+                    )}
                     {c.availability && (
                       <span className="tag" style={{ fontSize: 11, padding: '2px 8px', background: '#e3f9e9', color: '#0f7a3d' }}>
                         {c.availability}
@@ -317,6 +322,11 @@ export default function Shortlist() {
                     {c.job_title}
                   </p>
                   <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                    {entry.roles?.title && (
+                      <span className="tag" style={{ fontSize: 10, padding: '1px 6px', display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {entry.roles.title}
+                      </span>
+                    )}
                     {c.availability && (
                       <span className="tag" style={{ fontSize: 10, padding: '1px 6px', background: '#e3f9e9', color: '#0f7a3d' }}>
                         {c.availability}

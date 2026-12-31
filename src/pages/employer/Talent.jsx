@@ -517,13 +517,14 @@ export default function TalentFeed() {
     })
   }
 
-  async function shortlist(candidateId, { sendEmail = true } = {}) {
+  // `roleId` is set only for Mellow picks, which are made for one role.
+  async function shortlist(candidateId, { sendEmail = true, roleId = null } = {}) {
     if (!employerId) return
     setActionError('')
     setSavingId(candidateId)
     const { data, error: insertError } = await supabase
       .from('shortlists')
-      .insert({ employer_id: employerId, candidate_id: candidateId })
+      .insert({ employer_id: employerId, candidate_id: candidateId, ...(roleId && { role_id: roleId }) })
       .select()
       .single()
     if (!insertError || insertError.code === '23505') {
@@ -595,7 +596,7 @@ export default function TalentFeed() {
     const candidateId = swipeCandidate.id
     setSwipeIndex((i) => i + 1)
     // Shortlisting from the quick screen doesn't email the candidate.
-    const saved = shortlistedIds.has(candidateId) ? Promise.resolve(true) : shortlist(candidateId, { sendEmail: false })
+    const saved = shortlistedIds.has(candidateId) ? Promise.resolve(true) : shortlist(candidateId, { sendEmail: false, roleId: recommendedRoleId })
     if (recommendedRoleId) {
       pendingDecisionsRef.current.push(saved.then((ok) => ok && recordDecision(candidateId, 'shortlisted')))
     }
